@@ -15,7 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SchemaFormRenderer } from '@/components/schema-form-renderer'
 import { NumberField } from '@/components/ui/number-field'
 import { CurrencyField } from '@/components/ui/currency-field'
-import { FileEdit, ShieldCheck, CheckCircle2, Save, ArrowLeft, Building2, Calendar, UserCheck, AlertCircle } from 'lucide-react'
+import { FileEdit, ShieldCheck, CheckCircle2, Save, ArrowLeft, Building2, Calendar, UserCheck, AlertCircle, ShoppingCart } from 'lucide-react'
+import { SecretariatManualRequisition } from '@/components/inventory/secretariat-manual-requisition'
 import { getCurrentEventId, getEventDays, getDepartmentAssignment } from '@/lib/events/current-event'
 
 // Departments without workforce attendance breakdown
@@ -26,6 +27,9 @@ function ManualEntryContent() {
   const searchParams = useSearchParams()
   const initDeptId = searchParams?.get('deptId')
   const initDayId = searchParams?.get('dayId')
+  const [entryMode, setEntryMode] = useState<'report' | 'requisition'>(
+    searchParams?.get('mode') === 'requisition' ? 'requisition' : 'report'
+  )
 
   const [profile, setProfile] = useState<Profile | null>(null)
   const [departments, setDepartments] = useState<Department[]>([])
@@ -335,6 +339,42 @@ function ManualEntryContent() {
         </Button>
       </div>
 
+      {/* ── Secretariat Proxy Mode Switcher ─────────── */}
+      <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border/60 bg-card/60 p-1">
+        <button
+          type="button"
+          onClick={() => setEntryMode('report')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
+            entryMode === 'report'
+              ? 'bg-amber-500 text-slate-950 shadow-xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+          }`}
+        >
+          <FileEdit className="h-3.5 w-3.5" />
+          Daily Paper Report Entry
+        </button>
+        <button
+          type="button"
+          onClick={() => setEntryMode('requisition')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
+            entryMode === 'requisition'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+          }`}
+        >
+          <ShoppingCart className="h-3.5 w-3.5" />
+          Store Requisition Entry
+        </button>
+      </div>
+
+      {entryMode === 'requisition' ? (
+        <SecretariatManualRequisition
+          departments={departments}
+          selectedDeptId={selectedDeptId}
+          onSelectDept={setSelectedDeptId}
+        />
+      ) : (
+        <>
       {/* ── Target Selection Bar ───────────────────── */}
       <Card className="glass-card border-border/50 shadow-xs">
         <CardHeader className="pb-3">
@@ -735,6 +775,8 @@ function ManualEntryContent() {
 
         </div>
       ) : null}
+        </>
+      )}
     </main>
   )
 }

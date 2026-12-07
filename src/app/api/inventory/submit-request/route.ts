@@ -32,14 +32,48 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No current event is open for requisitions.' }, { status: 400 })
     }
 
-    // Enforce time-window gating for both Pre-Event Needs Lists and Live Event Store Requisitions
+    // Determine whether the caller is Admin or a Secretariat team member (allowed to digitize paper requisitions on behalf of any department even when online HOD requisitions are hidden)
+    let isSecretariatProxy = ADMIN_ROLES.includes(auth.ctx.role)
+    if (!isSecretariatProxy) {
+      const [{ data: secAssign }, { data: profRow }] = await Promise.all([
+        supabaseAdmin
+          .from('hod_assignments')
+          .select('department_id, departments(name)')
+          .eq('profile_id', user.id)
+          .eq('event_id', eventId),
+        supabaseAdmin
+          .from('profiles')
+          .select('department_id')
+          .eq('id', user.id)
+          .maybeSingle(),
+      ])
+      const hasSecretariatAssign = (secAssign || []).some((row: any) => {
+        const dName = Array.isArray(row.departments) ? row.departments[0]?.name : row.departments?.name
+        return row.department_id === 'dept-25' || String(dName || '').toLowerCase().includes('secretariat')
+      })
+      let hasSecretariatProfile = profRow?.department_id === 'dept-25'
+      if (!hasSecretariatProfile && profRow?.department_id) {
+        const { data: pDept } = await supabaseAdmin
+          .from('departments')
+          .select('name')
+          .eq('id', profRow.department_id)
+          .maybeSingle()
+        if (pDept?.name?.toLowerCase().includes('secretariat')) {
+          hasSecretariatProfile = true
+        }
+      }
+      isSecretariatProxy = hasSecretariatAssign || hasSecretariatProfile
+    }
+
+    // Enforce time-window & toggle gating (Secretariat/Admin proxy entries bypass HOD-only live requisition lock)
     const windowState = evaluateRequisitionWindow(currentEvent, requestType)
-    if (!windowState.isOpen) {
+    if (!windowState.isOpen && !(isSecretariatProxy && requestType === 'during_event')) {
       return NextResponse.json({ error: windowState.message }, { status: 403 })
     }
 
-    // P1 SKU Normalization: Live Event requisitions must reference catalog items in inventory_items
-    if (requestType === 'during_event') {
+    // P1 SKU Normalization: Direct HOD Live Event requisitions must reference catalog items in inventory_items;
+    // Secretariat proxy entries may include uncatalogued paper slip items if needed.
+    if (requestType === 'during_event' && !isSecretariatProxy) {
       const uncatalogued = items.filter((it: any) => !it?.inventory_item_id)
       if (uncatalogued.length > 0) {
         const names = uncatalogued.map((it: any) => it?.name || 'Unknown item').join(', ')
@@ -52,16 +86,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Assistants cannot raise store requisitions or pre-event needs lists (HODs only)
-    if (auth.ctx.role === 'assistant') {
+    // Non-Secretariat Assistants cannot raise store requisitions or pre-event needs lists (HODs only)
+    if (auth.ctx.role === 'assistant' && !isSecretariatProxy) {
       return NextResponse.json(
         { error: 'Only Heads of Department (HODs) can raise store requisitions and pre-event needs lists.' },
         { status: 403 }
       )
     }
 
-    // Non-admins may only request for a department they lead as HOD on the current event's team
-    if (!ADMIN_ROLES.includes(auth.ctx.role)) {
+    // Non-admins / non-Secretariat may only request for a department they lead as HOD on the current event's team
+    if (!isSecretariatProxy) {
       const { data: memberships } = await supabaseAdmin
         .from('hod_assignments')
         .select('department_id, role_in_event')
