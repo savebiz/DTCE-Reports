@@ -102,40 +102,50 @@ export async function POST(request: NextRequest) {
       ? existingReq.items_json
       : []
 
-    // --- P0.3: SOFT-ALLOCATION (RESERVE ON APPROVAL, RELEASE ON DECLINE) FOR DURING-EVENT REQUISITIONS ---
+    // --- P0.3: BEST-EFFORT SOFT-ALLOCATION ON APPROVAL (NEVER BLOCK APPROVAL WHEN LOW/OUT OF STOCK) ---
     if (!isPreEventNeedsList && status === 'approved' && existingReq.status === 'pending_coordinator') {
-      const reservedSoFar: Array<{ itemId: string; qty: number }> = []
-      for (const item of finalItems) {
+      for (let i = 0; i < finalItems.length; i++) {
+        const item = finalItems[i]
         if (!item.inventory_item_id) continue
         const qtyToReserve = Number(item.approved_quantity ?? item.quantity) || 0
         if (qtyToReserve <= 0) continue
 
-        const { error: resErr } = await supabaseAdmin.rpc('reserve_inventory_stock', {
-          p_item_id: item.inventory_item_id,
-          p_reserve_quantity: qtyToReserve,
-        })
+        // Reserve only what is currently available so low/out-of-stock items never block approval;
+        // Stores still receives the full approved list to fulfill or restock.
+        const { data: invRow } = await supabaseAdmin
+          .from('inventory_items')
+          .select('current_stock, reserved_stock')
+          .eq('id', item.inventory_item_id)
+          .maybeSingle()
 
-        if (resErr) {
-          // Roll back any reservations made earlier in this loop
-          for (const prev of reservedSoFar) {
-            await supabaseAdmin.rpc('release_inventory_reservation', {
-              p_item_id: prev.itemId,
-              p_release_quantity: prev.qty,
-            })
+        const available = invRow
+          ? Math.max(0, (Number(invRow.current_stock) || 0) - (Number(invRow.reserved_stock) || 0))
+          : 0
+        const reservableQty = Math.min(qtyToReserve, available)
+
+        if (reservableQty > 0) {
+          const { error: resErr } = await supabaseAdmin.rpc('reserve_inventory_stock', {
+            p_item_id: item.inventory_item_id,
+            p_reserve_quantity: reservableQty,
+          })
+          if (resErr) {
+            console.warn(`[update-store-request] Soft-reservation skipped for "${item.name}":`, resErr.message)
+            finalItems[i] = { ...item, reserved_quantity: 0 }
+          } else {
+            finalItems[i] = { ...item, reserved_quantity: reservableQty }
           }
-          return NextResponse.json(
-            { error: `Cannot approve "${item.name}": ${resErr.message}` },
-            { status: 409 }
-          )
+        } else {
+          finalItems[i] = { ...item, reserved_quantity: 0 }
         }
-        reservedSoFar.push({ itemId: item.inventory_item_id, qty: qtyToReserve })
       }
     } else if (!isPreEventNeedsList && status === 'declined' && existingReq.status === 'approved') {
       for (const item of finalItems) {
         if (!item.inventory_item_id) continue
         const prevFulfilled = Number(item.fulfilled_quantity) || 0
-        const approvedQty = Number(item.approved_quantity ?? item.quantity) || 0
-        const unfulfilledReserved = Math.max(0, approvedQty - prevFulfilled)
+        const reservedBase = item.reserved_quantity !== undefined
+          ? Number(item.reserved_quantity) || 0
+          : Number(item.approved_quantity ?? item.quantity) || 0
+        const unfulfilledReserved = Math.max(0, reservedBase - prevFulfilled)
         if (unfulfilledReserved > 0) {
           await supabaseAdmin.rpc('release_inventory_reservation', {
             p_item_id: item.inventory_item_id,
