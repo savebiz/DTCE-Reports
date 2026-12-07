@@ -32,6 +32,7 @@ export interface PlatformEvent {
   pre_event_override?: WindowOverride | null
   live_requisition_override?: WindowOverride | null
   pre_event_needs_enabled?: boolean | null
+  live_requisitions_enabled?: boolean | null
   created_at?: string
 }
 
@@ -86,6 +87,10 @@ export async function getCurrentEvent(supabase: QueryClient): Promise<PlatformEv
 
 export function isPreEventNeedsEnabled(event: PlatformEvent | null | undefined): boolean {
   return event?.pre_event_needs_enabled === true
+}
+
+export function isLiveRequisitionsEnabled(event: PlatformEvent | null | undefined): boolean {
+  return event?.live_requisitions_enabled === true
 }
 
 export async function getCurrentEventId(supabase: QueryClient): Promise<string | null> {

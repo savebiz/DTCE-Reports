@@ -28,6 +28,7 @@ interface DraftEventState {
   pre_event_override: WindowOverride
   live_requisition_override: WindowOverride
   pre_event_needs_enabled: boolean
+  live_requisitions_enabled: boolean
 }
 
 export function EventWindowsPanel() {
@@ -37,6 +38,7 @@ export function EventWindowsPanel() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [togglingPreEvent, setTogglingPreEvent] = useState(false)
+  const [togglingLiveReq, setTogglingLiveReq] = useState(false)
 
   // New event creator state
   const [showCreate, setShowCreate] = useState(false)
@@ -83,6 +85,7 @@ export function EventWindowsPanel() {
       pre_event_override: (ev.pre_event_override || 'auto') as WindowOverride,
       live_requisition_override: (ev.live_requisition_override || 'auto') as WindowOverride,
       pre_event_needs_enabled: ev.pre_event_needs_enabled === true,
+      live_requisitions_enabled: ev.live_requisitions_enabled === true,
     })
   }
 
@@ -106,6 +109,7 @@ export function EventWindowsPanel() {
           pre_event_override: draft.pre_event_override,
           live_requisition_override: draft.live_requisition_override,
           pre_event_needs_enabled: draft.pre_event_needs_enabled,
+          live_requisitions_enabled: draft.live_requisitions_enabled,
         }
       : null
 
@@ -131,6 +135,7 @@ export function EventWindowsPanel() {
           pre_event_override: draft.pre_event_override,
           live_requisition_override: draft.live_requisition_override,
           pre_event_needs_enabled: draft.pre_event_needs_enabled,
+          live_requisitions_enabled: draft.live_requisitions_enabled,
           set_as_current: makeCurrent ? true : undefined,
         }),
       })
@@ -182,6 +187,40 @@ export function EventWindowsPanel() {
       showToast(err.message || 'Failed to update Pre-Event Needs setting', 'error')
     } finally {
       setTogglingPreEvent(false)
+    }
+  }
+
+  const handleToggleLiveRequisitions = async (checked: boolean) => {
+    if (!selectedEvent || !draft || togglingLiveReq) return
+    const prevValue = draft.live_requisitions_enabled
+    setDraft(prev => (prev ? { ...prev, live_requisitions_enabled: checked } : prev))
+    setTogglingLiveReq(true)
+    try {
+      const res = await fetch('/api/admin/events', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: selectedEvent.id,
+          live_requisitions_enabled: checked,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to update Store Requisitions setting')
+      setEvents(prev =>
+        prev.map(ev => (ev.id === selectedEvent.id ? { ...ev, live_requisitions_enabled: checked } : ev))
+      )
+      showToast(
+        checked
+          ? `Online Store Requisitions enabled for HODs (${selectedEvent.name}).`
+          : `Online Store Requisitions hidden from HODs (${selectedEvent.name}).`,
+        'success'
+      )
+      window.dispatchEvent(new Event('dtce:event-config-updated'))
+    } catch (err: any) {
+      setDraft(prev => (prev ? { ...prev, live_requisitions_enabled: prevValue } : prev))
+      showToast(err.message || 'Failed to update Store Requisitions setting', 'error')
+    } finally {
+      setTogglingLiveReq(false)
     }
   }
 
@@ -422,6 +461,32 @@ export function EventWindowsPanel() {
                   disabled={togglingPreEvent}
                   onCheckedChange={handleTogglePreEventNeeds}
                   aria-label="Enable Pre-Event Needs List & Market Procurement"
+                />
+              </div>
+            </div>
+
+            {/* Master Live Store Requisitions Toggle (HOD Portal) */}
+            <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-4 transition-colors ${draft.live_requisitions_enabled ? 'border-emerald-500/35 bg-emerald-500/5' : 'border-border bg-muted/20'}`}>
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  Online Store Requisitions (HOD Portal)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {draft.live_requisitions_enabled
+                    ? 'Enabled: Department HODs can submit live store requisitions online from their portal.'
+                    : 'Hidden from HODs: Store requisition links and forms are hidden from department HODs (manual requisition mode). Stores & Admin oversight remain available.'}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2.5 shrink-0">
+                <span className={`text-[11px] font-bold uppercase tracking-wider ${draft.live_requisitions_enabled ? 'text-emerald-500' : 'text-muted-foreground'}`}>
+                  {draft.live_requisitions_enabled ? 'ON' : 'OFF'}
+                </span>
+                <Switch
+                  id="toggle-live-requisitions"
+                  checked={draft.live_requisitions_enabled}
+                  disabled={togglingLiveReq}
+                  onCheckedChange={handleToggleLiveRequisitions}
+                  aria-label="Enable Online Store Requisitions for HODs"
                 />
               </div>
             </div>

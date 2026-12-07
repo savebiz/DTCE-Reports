@@ -15,7 +15,7 @@ import { fetchEnhancedStoreRequests } from '@/utils/batch-queries'
 import { KPIGridSkeleton, TableSkeleton } from '@/components/ui/skeleton-loader'
 import { Calendar, Layers, Package, FileEdit, Lock } from 'lucide-react'
 import { evaluateDailyReportWindow } from '@/lib/events/reporting-windows'
-import { getCurrentEvent, getEventDays, getDepartmentAssignment, isPreEventNeedsEnabled } from '@/lib/events/current-event'
+import { getCurrentEvent, getEventDays, getDepartmentAssignment, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
 import { ModernSelect } from '@/components/ui/modern-select'
 
 export default function MyDepartmentDashboard() {
@@ -511,15 +511,19 @@ export default function MyDepartmentDashboard() {
                     Live Fulfillment {approvedRequests.length > 0 && `(${approvedRequests.length})`}
                   </button>
                 </>
-              ) : (
+              ) : (isLiveRequisitionsEnabled(currentEvent) || isPreEventNeedsEnabled(currentEvent)) ? (
                 <button
                   className={`${profile?.role === 'assistant' ? 'hidden' : 'flex'} items-center gap-1.5 h-9 rounded-lg px-3.5 text-xs font-semibold transition-all border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-700 dark:text-blue-400 cursor-pointer shadow-xs`}
                   onClick={() => router.push('/my-department/store-request')}
                 >
                   <Package className="w-3.5 h-3.5" />
-                  {isPreEventNeedsEnabled(currentEvent) ? 'Needs List & Store Request' : 'Store Requisitions'}
+                  {isPreEventNeedsEnabled(currentEvent) && isLiveRequisitionsEnabled(currentEvent)
+                    ? 'Needs List & Store Request'
+                    : isPreEventNeedsEnabled(currentEvent)
+                      ? 'Pre-Event Needs List'
+                      : 'Store Requisitions'}
                 </button>
-              )}
+              ) : null}
               {isFinanceDept && !isStoresDept && isPreEventNeedsEnabled(currentEvent) && (
                 <button
                   className="flex items-center gap-1.5 h-9 rounded-lg px-4 text-xs font-bold transition-all border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 cursor-pointer shadow-xs"

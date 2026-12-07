@@ -8,6 +8,7 @@ export interface Event {
     secondary: string
   }
   pre_event_needs_enabled?: boolean
+  live_requisitions_enabled?: boolean
 }
 
 export interface EventDay {

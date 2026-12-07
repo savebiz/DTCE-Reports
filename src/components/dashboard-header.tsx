@@ -7,7 +7,7 @@ import { LayoutGrid, FileText, Users, LogOut, Menu, X, ShoppingCart, Boxes, Sett
 import { useSearchParams } from 'next/navigation'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { NotificationBell } from '@/components/notification-bell'
-import { getCurrentEvent, getDepartmentAssignment, isPreEventNeedsEnabled } from '@/lib/events/current-event'
+import { getCurrentEvent, getDepartmentAssignment, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
 import { isGeneralSecretary } from '@/lib/auth/titles'
 
 const NAV_ITEMS = [
@@ -67,12 +67,14 @@ export function DashboardHeader() {
   const [hasNoDepartment, setHasNoDepartment] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
   const [preEventNeedsEnabled, setPreEventNeedsEnabled] = useState(false)
+  const [liveRequisitionsEnabled, setLiveRequisitionsEnabled] = useState(false)
 
   useEffect(() => {
     const fetchUser = async () => {
       const supabase = getClient()
       const currentEvent = await getCurrentEvent(supabase)
       setPreEventNeedsEnabled(isPreEventNeedsEnabled(currentEvent))
+      setLiveRequisitionsEnabled(isLiveRequisitionsEnabled(currentEvent))
       const { data } = await supabase.auth.getUser()
       if (data?.user) {
         setUser(data.user)
@@ -163,6 +165,7 @@ export function DashboardHeader() {
     const onConfigUpdate = async () => {
       const ev = await getCurrentEvent(getClient())
       setPreEventNeedsEnabled(isPreEventNeedsEnabled(ev))
+      setLiveRequisitionsEnabled(isLiveRequisitionsEnabled(ev))
     }
     window.addEventListener('dtce:event-config-updated', onConfigUpdate)
     return () => window.removeEventListener('dtce:event-config-updated', onConfigUpdate)
@@ -487,6 +490,7 @@ export function DashboardHeader() {
                     if (label === 'Fulfillment Console' && !isStoresDept) return null;
                     if (label === 'Market List' && ((!isStoresDept && !isFinanceDept) || !preEventNeedsEnabled)) return null;
                     if (label === 'Inventory Catalog' && !isStoresDept) return null;
+                    if (label === 'Store Requests' && !liveRequisitionsEnabled && !preEventNeedsEnabled) return null;
                     if (role === 'assistant' && label === 'Store Requests') return null;
               if (label === 'Market List' && !preEventNeedsEnabled) return null;
                     if (label === 'Manual Paper Entry' && !isSecretariatDept) return null;

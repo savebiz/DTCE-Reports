@@ -1,4 +1,4 @@
-import { isPreEventNeedsEnabled, type PlatformEvent, type WindowOverride } from './current-event'
+import { isLiveRequisitionsEnabled, isPreEventNeedsEnabled, type PlatformEvent, type WindowOverride } from './current-event'
 
 export type RequisitionStage = 'pre_event' | 'during_event'
 
@@ -191,6 +191,17 @@ export function evaluateRequisitionWindow(
   }
 
   // stage === 'during_event'
+  if (!isLiveRequisitionsEnabled(event)) {
+    return {
+      isOpen: false,
+      reason: 'disabled',
+      opensAt: null,
+      closesAt: null,
+      isOverride: false,
+      overrideMode: 'auto',
+      message: 'Online store requisitions are disabled for this event.',
+    }
+  }
   const override: WindowOverride = event.live_requisition_override || 'auto'
   const opensAt = event.live_requisition_opens_at
     ? new Date(event.live_requisition_opens_at)

@@ -43,6 +43,7 @@ export async function PATCH(request: Request) {
       pre_event_override,
       live_requisition_override,
       pre_event_needs_enabled,
+      live_requisitions_enabled,
       set_as_current,
     } = body
 
@@ -83,6 +84,12 @@ export async function PATCH(request: Request) {
       }
       updates.pre_event_needs_enabled = pre_event_needs_enabled
     }
+    if (live_requisitions_enabled !== undefined) {
+      if (typeof live_requisitions_enabled !== 'boolean') {
+        return NextResponse.json({ error: 'Invalid live_requisitions_enabled' }, { status: 400 })
+      }
+      updates.live_requisitions_enabled = live_requisitions_enabled
+    }
 
     const supabaseAdmin = getAdminClient()
 
@@ -115,7 +122,7 @@ export async function POST(request: Request) {
     if (!auth.ok) return auth.response
 
     const body = await request.json()
-    const { name, event_type, start_date, end_date, set_as_current, pre_event_needs_enabled } = body
+    const { name, event_type, start_date, end_date, set_as_current, pre_event_needs_enabled, live_requisitions_enabled } = body
 
     if (!name || !String(name).trim()) {
       return NextResponse.json({ error: 'Event name is required' }, { status: 400 })
@@ -142,6 +149,7 @@ export async function POST(request: Request) {
         status: 'planning',
         is_current: set_as_current === true,
         pre_event_needs_enabled: pre_event_needs_enabled === true,
+        live_requisitions_enabled: live_requisitions_enabled === true,
       })
       .select('*')
       .single()

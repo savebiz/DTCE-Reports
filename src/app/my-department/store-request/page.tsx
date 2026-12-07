@@ -14,7 +14,7 @@ import { NumberField } from '@/components/ui/number-field'
 import { Label } from '@/components/ui/label'
 import { useRealtimeSubscription } from '@/hooks/use-realtime-subscription'
 import { Truck, RefreshCw, ClipboardList, Package, Copy, ArrowRight, Lock, Unlock, ArrowLeft, Send, Check, Download } from 'lucide-react'
-import { getCurrentEvent, getDepartmentAssignment, isPreEventNeedsEnabled } from '@/lib/events/current-event'
+import { getCurrentEvent, getDepartmentAssignment, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
 import { evaluateRequisitionWindow } from '@/lib/events/requisition-windows'
 import { UnassignedDepartmentGate } from '@/components/unassigned-department-gate'
 import { ModernSelect } from '@/components/ui/modern-select'
@@ -98,8 +98,17 @@ function StoreRequestContent() {
     const currentEvent = await getCurrentEvent(supabase)
     if (currentEvent) {
       setActiveEvent(currentEvent)
-      if (!isPreEventNeedsEnabled(currentEvent)) {
+      const preOn = isPreEventNeedsEnabled(currentEvent)
+      const liveOn = isLiveRequisitionsEnabled(currentEvent)
+      const isDeptUser = activeProfile?.role === 'hod' || activeProfile?.role === 'assistant'
+      if (!preOn && !liveOn && isDeptUser) {
+        router.replace('/my-department')
+        return
+      }
+      if (!preOn) {
         setRequestType('during_event')
+      } else if (!liveOn) {
+        setRequestType('pre_event')
       } else {
         const preW = evaluateRequisitionWindow(currentEvent, 'pre_event')
         const liveW = evaluateRequisitionWindow(currentEvent, 'during_event')
@@ -583,7 +592,7 @@ function StoreRequestContent() {
         </div>
 
         {/* Two Distinct Workflow Stage Tabs */}
-        {isPreEventNeedsEnabled(activeEvent) && (
+        {isPreEventNeedsEnabled(activeEvent) && isLiveRequisitionsEnabled(activeEvent) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="tablist" aria-label="Select process stage">
           <button
             role="tab"
