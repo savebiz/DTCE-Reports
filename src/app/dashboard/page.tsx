@@ -1383,27 +1383,145 @@ function SecretariatDashboardContent() {
                 </section>
               )}
 
-              {/* ── Section 4: Custom Schema Metrics ──── */}
-              {activeReport.metrics_data?.custom_schema && typeof activeReport.metrics_data.custom_schema === 'object' && Object.keys(activeReport.metrics_data.custom_schema).length > 0 && (
-                <section>
-                  <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-2.5">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                    Operational Metrics
-                  </h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    {Object.entries(activeReport.metrics_data.custom_schema).map(([key, val]) => (
-                      <div key={key} className="rounded-lg p-2.5 bg-muted/20 dark:bg-muted/10 border border-border/30">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-                          {key.replace(/[_-]/g, ' ')}
-                        </span>
-                        <span className="font-mono font-bold text-foreground text-sm mt-0.5 block">
-                          {typeof val === 'object' ? JSON.stringify(val) : String(val || '—')}
-                        </span>
+              {/* ── Section 4: Custom Schema Metrics (Non-schema extra fields, formatted cleanly) ──── */}
+              {(() => {
+                const customSchema = activeReport.metrics_data?.custom_schema
+                if (!customSchema || typeof customSchema !== 'object') return null
+                const schemaFieldNames = new Set<string>(
+                  (selectedCell?.dept.default_metrics_schema?.fields || []).map((f: any) => f.name)
+                )
+                const extraEntries = Object.entries(customSchema).filter(
+                  ([key, val]) => !schemaFieldNames.has(key) && val !== null && val !== undefined && val !== ''
+                )
+                if (extraEntries.length === 0) return null
+
+                const formatLabel = (k: string) =>
+                  k.replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+
+                const formatCell = (k: string, v: any): string => {
+                  if (v === null || v === undefined || v === '') return '—'
+                  if (typeof v === 'boolean') return v ? 'Yes' : 'No'
+                  if (typeof v === 'number') {
+                    return /offering|amount|cost|budget|price|naira/i.test(k)
+                      ? `₦${v.toLocaleString()}`
+                      : v.toLocaleString()
+                  }
+                  if (Array.isArray(v)) {
+                    return v.map(x => (typeof x === 'object' ? Object.values(x || {}).join(' · ') : String(x))).join(', ')
+                  }
+                  if (typeof v === 'object') {
+                    return Object.entries(v)
+                      .map(([sk, sv]) => `${formatLabel(sk)}: ${sv ?? '—'}`)
+                      .join(' · ')
+                  }
+                  return String(v)
+                }
+
+                const scalarEntries = extraEntries.filter(([, v]) => typeof v !== 'object')
+                const structuredEntries = extraEntries.filter(([, v]) => typeof v === 'object')
+
+                return (
+                  <section className="space-y-3">
+                    <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                      Operational Metrics
+                    </h3>
+
+                    {scalarEntries.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {scalarEntries.map(([key, val]) => (
+                          <div key={key} className="rounded-lg p-2.5 bg-muted/20 dark:bg-muted/10 border border-border/30">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                              {formatLabel(key)}
+                            </span>
+                            <span className="font-mono font-bold text-foreground text-sm mt-0.5 block break-words">
+                              {formatCell(key, val)}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </section>
-              )}
+                    )}
+
+                    {structuredEntries.map(([key, val]) => {
+                      if (Array.isArray(val)) {
+                        const rows = val.filter(r => r !== null && r !== undefined)
+                        if (rows.length === 0) return null
+                        if (typeof rows[0] === 'object' && !Array.isArray(rows[0])) {
+                          const cols = Array.from(
+                            new Set(rows.flatMap((r: any) => Object.keys(r || {})))
+                          )
+                          return (
+                            <div key={key} className="rounded-xl border border-border/40 bg-muted/15 overflow-hidden">
+                              <div className="px-3 py-2 border-b border-border/30 flex items-center justify-between bg-muted/25">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                                  {formatLabel(key)}
+                                </span>
+                                <span className="text-[10px] font-mono text-muted-foreground">
+                                  {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+                                </span>
+                              </div>
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-xs">
+                                  <thead>
+                                    <tr className="border-b border-border/30 bg-muted/15">
+                                      {cols.map(col => (
+                                        <th key={col} className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
+                                          {formatLabel(col)}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-border/20">
+                                    {rows.map((row: any, rIdx: number) => (
+                                      <tr key={rIdx} className="hover:bg-muted/10">
+                                        {cols.map(col => (
+                                          <td key={col} className="px-3 py-2 text-foreground align-top whitespace-pre-wrap">
+                                            {formatCell(col, row?.[col])}
+                                          </td>
+                                        ))}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )
+                        }
+                        return (
+                          <div key={key} className="rounded-lg p-2.5 bg-muted/20 dark:bg-muted/10 border border-border/30">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                              {formatLabel(key)}
+                            </span>
+                            <span className="text-xs font-medium text-foreground mt-0.5 block">
+                              {rows.map(String).join(', ')}
+                            </span>
+                          </div>
+                        )
+                      }
+
+                      const subEntries = Object.entries(val as Record<string, any>)
+                      if (subEntries.length === 0) return null
+                      return (
+                        <div key={key} className="rounded-xl border border-border/40 bg-muted/15 overflow-hidden">
+                          <div className="px-3 py-2 border-b border-border/30 bg-muted/25">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                              {formatLabel(key)}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-border/20">
+                            {subEntries.map(([sk, sv]) => (
+                              <div key={sk} className="px-3 py-2 flex items-center justify-between gap-3 text-xs">
+                                <span className="text-muted-foreground font-medium">{formatLabel(sk)}</span>
+                                <span className="font-mono font-semibold text-foreground text-right">{formatCell(sk, sv)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </section>
+                )
+              })()}
 
               {/* ── Section 5: SchemaFormRenderer (dept custom schema) ── */}
               {selectedCell?.dept.default_metrics_schema?.fields && (
@@ -1415,7 +1533,12 @@ function SecretariatDashboardContent() {
                   <div className="rounded-lg p-3.5 bg-muted/20 dark:bg-muted/10 border border-border/30">
                     <SchemaFormRenderer
                       fields={selectedCell.dept.default_metrics_schema.fields}
-                      value={activeReport.metrics_data}
+                      value={{
+                        ...(activeReport.metrics_data || {}),
+                        ...(activeReport.metrics_data?.custom_schema && typeof activeReport.metrics_data.custom_schema === 'object'
+                          ? activeReport.metrics_data.custom_schema
+                          : {}),
+                      }}
                       onChange={() => {}}
                       readOnly={true}
                     />
