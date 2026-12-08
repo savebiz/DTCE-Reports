@@ -6,7 +6,7 @@ import { requireAuth, ADMIN_ROLES } from '@/lib/auth/api-guard'
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireAuth({ roles: ADMIN_ROLES })
+    const auth = await requireAuth({ roles: ADMIN_ROLES, rejectReadOnly: true })
     if (!auth.ok) return auth.response
 
     const { requestId, assignedApproverId } = await request.json()

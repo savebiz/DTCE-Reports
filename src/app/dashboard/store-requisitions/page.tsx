@@ -16,7 +16,7 @@ import { fetchEnhancedStoreRequests } from '@/utils/batch-queries'
 import { DataTablePagination } from '@/components/ui/data-table-pagination'
 import { AlertTriangle, X, ClipboardList, Package, CheckCircle2, Clock, AlertCircle, ShoppingBag, ArrowLeft, ArrowRight, ShoppingCart, Download, RefreshCw, Check } from 'lucide-react'
 import { getCurrentEvent, isPreEventNeedsEnabled } from '@/lib/events/current-event'
-import { isGeneralSecretary } from '@/lib/auth/titles'
+import { isGeneralSecretary, isReadOnlyObserver } from '@/lib/auth/titles'
 import { ModernSelect } from '@/components/ui/modern-select'
 
 interface RequestItem {
@@ -957,7 +957,7 @@ function AdminRequisitionsContent() {
                     {/* Action trigger button */}
                     <div className="flex gap-2 justify-end pt-1">
                       {req.status === 'pending_coordinator' ? (
-                        (profile?.role !== 'coordinator' || req.assigned_approver_id === profile.id || isPre || isGeneralSecretary(profile)) ? (
+                        !isReadOnlyObserver(profile) && (profile?.role !== 'coordinator' || req.assigned_approver_id === profile.id || isPre || isGeneralSecretary(profile)) ? (
                           <div className="flex flex-wrap items-center gap-2">
                             <Button
                               size="sm"
@@ -978,7 +978,7 @@ function AdminRequisitionsContent() {
                           </div>
                         ) : (
                           <span className="text-[10px] font-semibold text-muted-foreground bg-slate-800/40 px-2.5 py-1 rounded-full border border-slate-700/50">
-                            Read-Only (Unassigned)
+                            {isReadOnlyObserver(profile) ? 'Read-Only Observer' : 'Read-Only (Unassigned)'}
                           </span>
                         )
                       ) : (

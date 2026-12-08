@@ -34,6 +34,7 @@ export interface Profile {
   must_change_password?: boolean
   created_by?: string
   is_active?: boolean
+  is_read_only?: boolean | null
   feedback_submitted_at?: string | null
 }
 

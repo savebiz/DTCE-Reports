@@ -8,7 +8,7 @@ import { useSearchParams } from 'next/navigation'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { NotificationBell } from '@/components/notification-bell'
 import { getCurrentEvent, getDepartmentAssignment, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
-import { isGeneralSecretary } from '@/lib/auth/titles'
+import { isGeneralSecretary, isReadOnlyObserver } from '@/lib/auth/titles'
 
 const NAV_ITEMS = [
   { label: 'Overview',            href: '/dashboard',                     icon: LayoutGrid },
@@ -264,7 +264,7 @@ export function DashboardHeader() {
 
             {/* Role badge (Desktop) */}
             <span className={`hidden lg:inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold capitalize tracking-wide whitespace-nowrap shrink-0 ${ROLE_COLORS[role] || ROLE_COLORS.assistant}`}>
-              {role === 'assistant' && hasNoDepartment ? 'Coord. Assistant' : (role === 'national_coordinator' && isGeneralSecretary(profile) ? 'Gen. Secretary' : (ROLE_LABELS[role] || role))}
+              {isReadOnlyObserver(profile) ? 'Read-Only Observer' : (role === 'assistant' && hasNoDepartment ? 'Coord. Assistant' : (role === 'national_coordinator' && isGeneralSecretary(profile) ? 'Gen. Secretary' : (ROLE_LABELS[role] || role)))}
             </span>
 
             {/* User avatar (Desktop) */}
@@ -444,7 +444,7 @@ export function DashboardHeader() {
               {/* Role Badge in Drawer */}
               <div className="px-1">
                 <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold capitalize ${ROLE_COLORS[role] || ROLE_COLORS.assistant}`}>
-                  {role === 'assistant' && hasNoDepartment ? 'Coord. Assistant' : (role === 'national_coordinator' && isGeneralSecretary(profile) ? 'Gen. Secretary' : (ROLE_LABELS[role] || role))}
+                  {isReadOnlyObserver(profile) ? 'Read-Only Observer' : (role === 'assistant' && hasNoDepartment ? 'Coord. Assistant' : (role === 'national_coordinator' && isGeneralSecretary(profile) ? 'Gen. Secretary' : (ROLE_LABELS[role] || role)))}
                 </span>
               </div>
 

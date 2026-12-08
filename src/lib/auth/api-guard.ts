@@ -33,6 +33,7 @@ export interface AuthContext {
   username: string | null
   isStoresStaff: boolean
   isFinanceStaff: boolean
+  isReadOnly: boolean
 }
 
 type GuardResult = { ok: true; ctx: AuthContext } | { ok: false; response: NextResponse }
@@ -91,6 +92,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
       username: u?.username || null,
       isStoresStaff: u?.department_id === 'dept-29',
       isFinanceStaff: false,
+      isReadOnly: u?.is_read_only === true,
     }
   }
 
@@ -101,7 +103,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
   const admin = getAdminClient()
   const { data: profile } = await admin
     .from('profiles')
-    .select('id, email, role, full_name, username, is_active')
+    .select('*')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -116,6 +118,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     username: profile.username ?? null,
     isStoresStaff: await checkStoresStaff(user.id, profile.username, profile.role),
     isFinanceStaff: await checkFinanceStaff(user.id),
+    isReadOnly: profile.is_read_only === true,
   }
 }
 
@@ -123,11 +126,14 @@ export async function getAuthContext(): Promise<AuthContext | null> {
  * Require a signed-in, active caller. Optionally restrict to `roles`, or allow
  * Stores staff in addition to those roles.
  */
-export async function requireAuth(options: { roles?: PlatformRole[]; allowStoresStaff?: boolean; allowFinanceStaff?: boolean } = {}): Promise<GuardResult> {
+export async function requireAuth(options: { roles?: PlatformRole[]; allowStoresStaff?: boolean; allowFinanceStaff?: boolean; rejectReadOnly?: boolean } = {}): Promise<GuardResult> {
   const ctx = await getAuthContext()
   if (!ctx) return { ok: false, response: unauthorized() }
 
-  const { roles, allowStoresStaff, allowFinanceStaff } = options
+  const { roles, allowStoresStaff, allowFinanceStaff, rejectReadOnly } = options
+  if (rejectReadOnly && ctx.isReadOnly) {
+    return { ok: false, response: forbidden('Read-only oversight accounts cannot modify, review, or approve records.') }
+  }
   if (!roles) return { ok: true, ctx }
   if (roles.includes(ctx.role)) return { ok: true, ctx }
   if (allowStoresStaff && ctx.isStoresStaff) return { ok: true, ctx }
@@ -145,6 +151,7 @@ export async function requireAuth(options: { roles?: PlatformRole[]; allowStores
 export async function requireInventoryManager(): Promise<GuardResult> {
   const ctx = await getAuthContext()
   if (!ctx) return { ok: false, response: unauthorized() }
+  if (ctx.isReadOnly) return { ok: false, response: forbidden('Read-only oversight accounts cannot change inventory.') }
   if (ctx.role === 'super_admin') return { ok: true, ctx }
   if (ctx.role === 'hod' && ctx.isStoresStaff) return { ok: true, ctx }
   return { ok: false, response: forbidden('Only the Stores HOD or a Super Admin can change inventory.') }

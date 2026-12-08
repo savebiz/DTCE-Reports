@@ -12,7 +12,7 @@ import { getCurrentEventId } from '@/lib/events/current-event'
  */
 export async function POST(request: Request) {
   try {
-    const auth = await requireAuth({ roles: ADMIN_ROLES, allowStoresStaff: true })
+    const auth = await requireAuth({ roles: ADMIN_ROLES, allowStoresStaff: true, rejectReadOnly: true })
     if (!auth.ok) return auth.response
     const canCloseEvent = ADMIN_ROLES.includes(auth.ctx.role)
 

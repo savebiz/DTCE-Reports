@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     /* guard:POST */
-    const guard = await requireAuth({ roles: ADMIN_ROLES })
+    const guard = await requireAuth({ roles: ADMIN_ROLES, rejectReadOnly: true })
     if (!guard.ok) return guard.response
 
     const body = await request.json()

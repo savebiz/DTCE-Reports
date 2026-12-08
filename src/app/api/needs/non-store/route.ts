@@ -118,7 +118,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAuth({ roles: ADMIN_ROLES })
+  const auth = await requireAuth({ roles: ADMIN_ROLES, rejectReadOnly: true })
   if (!auth.ok) return auth.response
 
   const body = await request.json()

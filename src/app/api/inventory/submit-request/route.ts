@@ -13,7 +13,7 @@ import { evaluateRequisitionWindow } from '@/lib/events/requisition-windows'
  */
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireAuth()
+    const auth = await requireAuth({ rejectReadOnly: true })
     if (!auth.ok) return auth.response
     const user = { id: auth.ctx.userId }
 

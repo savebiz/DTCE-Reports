@@ -19,7 +19,7 @@ import { InventoryReportsView } from '@/components/inventory/inventory-reports-v
 import { DataTablePagination } from '@/components/ui/data-table-pagination'
 import { RegistrationInsightPanel } from '@/components/registration/registration-insight-panel'
 import { getCurrentEvent, getEventDays, isPreEventNeedsEnabled } from '@/lib/events/current-event'
-import { isGeneralSecretary } from '@/lib/auth/titles'
+import { isGeneralSecretary, isReadOnlyObserver } from '@/lib/auth/titles'
 import { DtceWorkspaceLoader } from '@/components/ui/dtce-workspace-loader'
 import { ModernSelect } from '@/components/ui/modern-select'
 
@@ -276,6 +276,10 @@ function SecretariatDashboardContent() {
   }
 
   const handleStatusChange = async (newStatus: string, feedbackNote?: string) => {
+    if (isReadOnlyObserver(profile)) {
+      showToast('Read-only oversight accounts cannot review or approve reports.', 'error')
+      return
+    }
     if (!activeReport || !profile) return
     setReportActionLoading(true)
     const supabase = getClient()
@@ -1403,6 +1407,14 @@ function SecretariatDashboardContent() {
               )}
 
               {/* ── Action Bar ────────────────────────── */}
+              {isReadOnlyObserver(profile) ? (
+                <div className="pt-4 border-t border-border/40">
+                  <div className="rounded-xl border border-border/60 bg-muted/30 px-4 py-3 text-xs text-muted-foreground flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground/80">Read-Only Oversight Mode</span>
+                    <span className="text-[11px]">Viewing only — report review &amp; approval actions are disabled.</span>
+                  </div>
+                </div>
+              ) : (
               <div className="pt-4 border-t border-border/40 space-y-3">
                 <div className="space-y-1.5">
                   <label htmlFor="reviewer-feedback" className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -1460,6 +1472,7 @@ function SecretariatDashboardContent() {
                   </Button>
                 </div>
               </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center py-20 px-6 text-center space-y-3">

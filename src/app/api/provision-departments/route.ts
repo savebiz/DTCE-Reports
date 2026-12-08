@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   try {
     // 1-2. Secretariat / Coordinator authorization — role from profiles only
     // (user_metadata is editable by the user and must never grant access)
-    const auth = await requireAuth({ roles: ADMIN_ROLES })
+    const auth = await requireAuth({ roles: ADMIN_ROLES, rejectReadOnly: true })
     if (!auth.ok) return auth.response
     const user = { id: auth.ctx.userId }
     const callerIsSuperAdmin = auth.ctx.role === 'super_admin'

@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     const requesterId = existingReq.requester_profile_id
 
     // RBAC — role from profiles only (never user_metadata)
-    const auth = await requireAuth()
+    const auth = await requireAuth({ rejectReadOnly: true })
     if (!auth.ok) return auth.response
     const userRole = auth.ctx.role
     const isAssignedApprover = existingReq.assigned_approver_id === user.id

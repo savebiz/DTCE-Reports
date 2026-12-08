@@ -10,7 +10,7 @@ export const runtime = 'nodejs'
 export async function POST(request: NextRequest) {
   try {
     // 1-2. HODs and admins only — role from profiles, never user_metadata
-    const auth = await requireAuth({ roles: ['hod', 'super_admin', 'coordinator', 'national_coordinator'] })
+    const auth = await requireAuth({ roles: ['hod', 'super_admin', 'coordinator', 'national_coordinator'], rejectReadOnly: true })
     if (!auth.ok) return auth.response
     const user = { id: auth.ctx.userId }
     const isAdminCaller = ADMIN_ROLES.includes(auth.ctx.role)

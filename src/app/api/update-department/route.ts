@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Authenticate calling user (active admin only)
-    const auth = await requireAuth({ roles: ADMIN_ROLES })
+    const auth = await requireAuth({ roles: ADMIN_ROLES, rejectReadOnly: true })
     if (!auth.ok) return auth.response
 
     const serviceRoleKey = getServiceRoleKey()

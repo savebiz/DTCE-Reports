@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       profiles = store.profiles
     } else {
       // Sends notifications to many people — admins only.
-      const auth = await requireAuth({ roles: ADMIN_ROLES })
+      const auth = await requireAuth({ roles: ADMIN_ROLES, rejectReadOnly: true })
       if (!auth.ok) return auth.response
 
       const supabase = await createClient()
