@@ -140,6 +140,10 @@ function SecretariatDashboardContent() {
   const [resolutionNoteInput, setResolutionNoteInput] = useState('')
   const [resolvingLoading, setResolvingLoading] = useState(false)
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null)
+  const [challengeFilter, setChallengeFilter] = useState<'all' | 'open' | 'acknowledged' | 'resolved'>('all')
+  const [updatingChallengeItem, setUpdatingChallengeItem] = useState<any | null>(null)
+  const [progressNoteInput, setProgressNoteInput] = useState('')
+  const [sendingUpdateLoading, setSendingUpdateLoading] = useState(false)
   
   const isCoordinatorAssistant = profile?.role === 'assistant'
 
@@ -519,13 +523,14 @@ function SecretariatDashboardContent() {
     })
 
     // Open challenges at top; Resolved challenges at bottom, sorted by most-recently-resolved first
-    const openItems = list.filter(i => i.status === 'open')
-    const ackItems = list.filter(i => i.status === 'acknowledged')
+    // Keep Open & Receiving Attention in stable order so acknowledging a card flips it in place;
+    // move Treated items to the bottom sorted by most-recently-treated first.
+    const activeItems = list.filter(i => i.status !== 'resolved')
     const resolvedItems = list.filter(i => i.status === 'resolved').sort((a, b) => {
       return new Date(b.resolvedAt || 0).getTime() - new Date(a.resolvedAt || 0).getTime()
     })
 
-    return [...openItems, ...ackItems, ...resolvedItems]
+    return [...activeItems, ...resolvedItems]
   }, [reports, narratives, departments, eventDays, resolutionsMap])
 
   const handleConfirmResolve = async () => {
@@ -594,6 +599,51 @@ function SecretariatDashboardContent() {
       showToast(`Error: ${err.message}`, 'error')
     } finally {
       setAcknowledgingId(null)
+    }
+  }
+
+  const filteredChallenges = useMemo(() => {
+    if (challengeFilter === 'all') return aggregatedChallenges
+    return aggregatedChallenges.filter(c => c.status === challengeFilter)
+  }, [aggregatedChallenges, challengeFilter])
+
+  const handleSendChallengeUpdate = async () => {
+    if (!updatingChallengeItem || isReadOnlyObserver(profile)) return
+    const note = progressNoteInput.trim()
+    if (!note) {
+      showToast('Please enter a short progress update for the HOD.', 'warning')
+      return
+    }
+    setSendingUpdateLoading(true)
+    try {
+      const res = await fetch('/api/challenges/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeKey: updatingChallengeItem.id,
+          status: 'acknowledged',
+          resolutionNote: note,
+          departmentId: updatingChallengeItem.departmentId,
+          dayNumber: updatingChallengeItem.dayNumber,
+          challengeText: updatingChallengeItem.challenges,
+        }),
+      })
+      const data = await res.json()
+      if (data.success && data.resolution) {
+        setResolutionsMap(prev => ({
+          ...prev,
+          [updatingChallengeItem.id]: data.resolution,
+        }))
+        showToast(`Progress update sent to ${updatingChallengeItem.deptName} HOD`, 'success')
+        setUpdatingChallengeItem(null)
+        setProgressNoteInput('')
+      } else {
+        showToast(data.error || 'Failed to send progress update', 'error')
+      }
+    } catch (err: any) {
+      showToast(`Error: ${err.message}`, 'error')
+    } finally {
+      setSendingUpdateLoading(false)
     }
   }
 
@@ -1091,23 +1141,62 @@ function SecretariatDashboardContent() {
                   Review departmental bottlenecks, track resolutions, and log corrective actions.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-red-700 dark:text-red-400 bg-red-500/10 px-2.5 py-1 rounded-full border border-red-500/20">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setChallengeFilter('all'); setChallengesPage(1) }}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                    challengeFilter === 'all'
+                      ? 'bg-foreground text-background border-foreground'
+                      : 'text-muted-foreground bg-muted/40 border-border hover:text-foreground'
+                  }`}
+                >
+                  All ({aggregatedChallenges.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setChallengeFilter('open'); setChallengesPage(1) }}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                    challengeFilter === 'open'
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'text-red-700 dark:text-red-400 bg-red-500/10 border-red-500/20 hover:bg-red-500/20'
+                  }`}
+                >
                   {aggregatedChallenges.filter(c => c.status === 'open').length} Open
-                </span>
-                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/25">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setChallengeFilter('acknowledged'); setChallengesPage(1) }}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                    challengeFilter === 'acknowledged'
+                      ? 'bg-amber-500 text-slate-950 border-amber-500'
+                      : 'text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/25 hover:bg-amber-500/20'
+                  }`}
+                >
                   {aggregatedChallenges.filter(c => c.status === 'acknowledged').length} Receiving Attention
-                </span>
-                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setChallengeFilter('resolved'); setChallengesPage(1) }}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                    challengeFilter === 'resolved'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20'
+                  }`}
+                >
                   {aggregatedChallenges.filter(c => c.status === 'resolved').length} Treated
-                </span>
+                </button>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              {aggregatedChallenges.length === 0 ? (
-                <p className="text-xs text-muted-foreground italic p-4 text-center">No operational challenges reported across departments yet.</p>
+              {filteredChallenges.length === 0 ? (
+                <p className="text-xs text-muted-foreground italic p-4 text-center">
+                  {aggregatedChallenges.length === 0
+                    ? 'No operational challenges reported across departments yet.'
+                    : 'No challenges match the selected status filter.'}
+                </p>
               ) : (
-                aggregatedChallenges
+                filteredChallenges
                   .slice((challengesPage - 1) * challengesPageSize, challengesPage * challengesPageSize)
                   .map((item) => {
                     const isResolved = item.status === 'resolved'
@@ -1168,12 +1257,20 @@ function SecretariatDashboardContent() {
 
                         {/* Resolution Audit Note */}
                         {item.resolutionNote && (
-                          <div className="p-3 rounded-lg bg-emerald-100/70 dark:bg-emerald-950/30 border border-emerald-300/80 dark:border-emerald-500/30 text-xs space-y-1">
-                            <div className="flex items-center justify-between text-[10px] font-bold text-emerald-800 dark:text-emerald-700 dark:text-emerald-400 uppercase">
-                              <span>Log Action Note:</span>
-                              <span>{item.resolvedAt ? new Date(item.resolvedAt).toLocaleDateString() : ''}</span>
+                          <div className={`p-3 rounded-lg border text-xs space-y-1 ${
+                            isResolved
+                              ? 'bg-emerald-100/70 dark:bg-emerald-950/30 border-emerald-300/80 dark:border-emerald-500/30'
+                              : 'bg-amber-100/60 dark:bg-amber-950/25 border-amber-300/70 dark:border-amber-500/30'
+                          }`}>
+                            <div className={`flex items-center justify-between text-[10px] font-bold uppercase ${
+                              isResolved ? 'text-emerald-800 dark:text-emerald-400' : 'text-amber-800 dark:text-amber-400'
+                            }`}>
+                              <span>{isResolved ? 'Resolution Note:' : 'Latest Progress Update:'}</span>
+                              <span>{item.resolvedAt ? new Date(item.resolvedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
                             </div>
-                            <p className="text-emerald-900 dark:text-emerald-200 font-medium">{item.resolutionNote}</p>
+                            <p className={isResolved ? 'text-emerald-900 dark:text-emerald-200 font-medium' : 'text-amber-950 dark:text-amber-200 font-medium'}>
+                              {item.resolutionNote}
+                            </p>
                           </div>
                         )}
 
@@ -1193,9 +1290,22 @@ function SecretariatDashboardContent() {
                             ) : (
                               <>
                                 {isAcknowledged ? (
-                                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/25">
-                                    HOD Notified{item.resolvedByName ? ` · ${item.resolvedByName}` : ''}
-                                  </span>
+                                  <>
+                                    <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/25">
+                                      HOD Notified{item.resolvedByName ? ` · ${item.resolvedByName}` : ''}{item.resolvedAt ? ` · ${new Date(item.resolvedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                    </span>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setUpdatingChallengeItem(item)
+                                        setProgressNoteInput(item.resolutionNote || '')
+                                      }}
+                                      className="h-8 px-3 text-xs border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 font-semibold cursor-pointer shadow-xs"
+                                    >
+                                      <span>Send Update</span>
+                                    </Button>
+                                  </>
                                 ) : (
                                   <Button
                                     size="sm"
@@ -1230,8 +1340,8 @@ function SecretariatDashboardContent() {
 
               <DataTablePagination
                 currentPage={challengesPage}
-                totalPages={Math.ceil(aggregatedChallenges.length / challengesPageSize)}
-                totalItems={aggregatedChallenges.length}
+                totalPages={Math.ceil(filteredChallenges.length / challengesPageSize)}
+                totalItems={filteredChallenges.length}
                 pageSize={challengesPageSize}
                 onPageChange={setChallengesPage}
                 onPageSizeChange={setChallengesPageSize}
@@ -1691,6 +1801,63 @@ function SecretariatDashboardContent() {
       </Sheet>
 
       {/* ── RESOLUTION CONFIRMATION MODAL ── */}
+      {updatingChallengeItem && (
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/50 dark:bg-slate-950/80 backdrop-blur-md animate-fade-in">
+          <div className="max-w-md w-full bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Clock size={18} className="text-amber-500" />
+                <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Send Progress Update to HOD</h3>
+              </div>
+              <button
+                onClick={() => setUpdatingChallengeItem(null)}
+                aria-label="Close modal"
+                className="p-1 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-muted/50 border border-border space-y-1 text-xs">
+              <div className="flex justify-between items-center text-muted-foreground font-semibold">
+                <span>{updatingChallengeItem.deptName} Department</span>
+                <span>Day {updatingChallengeItem.dayNumber}</span>
+              </div>
+              <p className="text-rose-600 dark:text-rose-400 font-sans mt-1">&ldquo;{updatingChallengeItem.challenges}&rdquo;</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-foreground">
+                Progress Update Message
+              </Label>
+              <Textarea
+                value={progressNoteInput}
+                onChange={(e) => setProgressNoteInput(e.target.value)}
+                placeholder="e.g. Technical & Maintenance team has been dispatched to repair the water tank."
+                className="bg-background border-border text-xs text-foreground min-h-[90px] focus:border-amber-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                onClick={() => setUpdatingChallengeItem(null)}
+                className="text-xs border-border text-foreground hover:bg-accent"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleSendChallengeUpdate}
+                disabled={sendingUpdateLoading}
+                className="text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white"
+              >
+                {sendingUpdateLoading ? 'Sending…' : 'Send Update & Notify HOD'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {resolvingItem && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/50 dark:bg-slate-950/80 backdrop-blur-md animate-fade-in">
           <div className="max-w-md w-full bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto">

@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
     const basePayload = {
       challenge_key: challengeKey,
       resolution_status: status,
-      resolution_note: status === 'resolved' ? (resolutionNote || null) : null,
+      resolution_note: isTracked ? (resolutionNote || null) : null,
       resolved_by: isTracked ? userId : null,
       resolved_by_name: isTracked ? userName : null,
       resolved_at: isTracked ? new Date().toISOString() : null
@@ -175,12 +175,15 @@ export async function POST(request: NextRequest) {
           if (recipientIds.length === 0) return
 
           if (status === 'acknowledged') {
+            const hasProgressNote = Boolean(resolutionNote?.trim())
             await Promise.all(
               recipientIds.map((recipientId) =>
                 notify({
                   recipientId,
-                  title: `Challenge Received${daySuffix}`,
-                  body: `Your reported challenge${snippetSuffix} has been received by ${userName} and is currently receiving attention.`,
+                  title: hasProgressNote ? `Challenge Progress Update${daySuffix}` : `Challenge Received${daySuffix}`,
+                  body: hasProgressNote
+                    ? `Update on your reported challenge${snippetSuffix} from ${userName}: ${resolutionNote!.trim()}`
+                    : `Your reported challenge${snippetSuffix} has been received by ${userName} and is currently receiving attention.`,
                   type: 'general',
                   relatedEntity: { type: 'report', id: challengeKey },
                 })
