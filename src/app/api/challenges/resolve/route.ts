@@ -36,7 +36,14 @@ export async function GET(request: NextRequest) {
     const eventId = await getCurrentEventId(supabase)
     let resQuery = supabase.from('challenge_resolutions').select('*')
     if (eventId) resQuery = resQuery.eq('event_id', eventId)
-    const { data, error } = await resQuery
+    let { data, error } = await resQuery
+
+    // Fallback when challenge_resolutions.event_id column hasn't been added yet
+    if (error && /event_id/i.test(error.message || '')) {
+      const retry = await supabase.from('challenge_resolutions').select('*')
+      data = retry.data
+      error = retry.error
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 })
@@ -125,8 +132,7 @@ export async function POST(request: NextRequest) {
 
     const eventId = await getCurrentEventId(supabase)
     const isTracked = status === 'resolved' || status === 'acknowledged'
-    const payload = {
-      ...(eventId ? { event_id: eventId } : {}),
+    const basePayload = {
       challenge_key: challengeKey,
       resolution_status: status,
       resolution_note: status === 'resolved' ? (resolutionNote || null) : null,
@@ -134,12 +140,24 @@ export async function POST(request: NextRequest) {
       resolved_by_name: isTracked ? userName : null,
       resolved_at: isTracked ? new Date().toISOString() : null
     }
+    const payload = eventId ? { ...basePayload, event_id: eventId } : basePayload
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('challenge_resolutions')
       .upsert(payload, { onConflict: 'challenge_key' })
       .select()
       .single()
+
+    // Fallback when challenge_resolutions.event_id column hasn't been added yet
+    if (error && eventId && /event_id/i.test(error.message || '')) {
+      const retry = await supabase
+        .from('challenge_resolutions')
+        .upsert(basePayload, { onConflict: 'challenge_key' })
+        .select()
+        .single()
+      data = retry.data
+      error = retry.error
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 })
