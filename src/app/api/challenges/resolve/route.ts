@@ -1,16 +1,17 @@
 import { getCurrentEventId } from '@/lib/events/current-event'
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 import { createClient as createServerClient } from '@/utils/supabase/server'
 import { isMock } from '@/utils/supabase'
 import { store } from '@/utils/supabase/mockClient'
 import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js'
 import { getServiceRoleKey } from '@/utils/supabase/admin'
 import { requireAuth, ADMIN_ROLES } from '@/lib/auth/api-guard'
+import { notify, getDepartmentRecipientIds } from '@/lib/notifications/dispatch'
 
 export interface ChallengeResolutionItem {
   id: string
   challenge_key: string
-  resolution_status: 'open' | 'resolved'
+  resolution_status: 'open' | 'acknowledged' | 'resolved'
   resolution_note?: string
   resolved_by?: string
   resolved_by_name?: string
@@ -54,13 +55,16 @@ export async function POST(request: NextRequest) {
     if (!guard.ok) return guard.response
 
     const body = await request.json()
-    const { challengeKey, status, resolutionNote } = body as {
+    const { challengeKey, status, resolutionNote, departmentId, dayNumber, challengeText } = body as {
       challengeKey: string
-      status: 'open' | 'resolved'
+      status: 'open' | 'acknowledged' | 'resolved'
       resolutionNote?: string
+      departmentId?: string
+      dayNumber?: number | string
+      challengeText?: string
     }
 
-    if (!challengeKey || !status) {
+    if (!challengeKey || !status || !['open', 'acknowledged', 'resolved'].includes(status)) {
       return NextResponse.json({ error: 'challengeKey and status are required' }, { status: 400 })
     }
 
@@ -120,14 +124,15 @@ export async function POST(request: NextRequest) {
     userName = prof?.full_name || prof?.email || 'Secretariat Staff'
 
     const eventId = await getCurrentEventId(supabase)
+    const isTracked = status === 'resolved' || status === 'acknowledged'
     const payload = {
       ...(eventId ? { event_id: eventId } : {}),
       challenge_key: challengeKey,
       resolution_status: status,
       resolution_note: status === 'resolved' ? (resolutionNote || null) : null,
-      resolved_by: status === 'resolved' ? userId : null,
-      resolved_by_name: status === 'resolved' ? userName : null,
-      resolved_at: status === 'resolved' ? new Date().toISOString() : null
+      resolved_by: isTracked ? userId : null,
+      resolved_by_name: isTracked ? userName : null,
+      resolved_at: isTracked ? new Date().toISOString() : null
     }
 
     const { data, error } = await supabase
@@ -138,6 +143,49 @@ export async function POST(request: NextRequest) {
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+
+    if (departmentId && (status === 'acknowledged' || status === 'resolved')) {
+      const cleanText = (challengeText || '').trim()
+      const snippet = cleanText.slice(0, 120)
+      const snippetSuffix = snippet ? ` ("${snippet}${cleanText.length > 120 ? '…' : ''}")` : ''
+      const daySuffix = dayNumber ? ` — Day ${dayNumber}` : ''
+
+      after(async () => {
+        try {
+          const recipientIds = await getDepartmentRecipientIds(supabase, departmentId)
+          if (recipientIds.length === 0) return
+
+          if (status === 'acknowledged') {
+            await Promise.all(
+              recipientIds.map((recipientId) =>
+                notify({
+                  recipientId,
+                  title: `Challenge Received${daySuffix}`,
+                  body: `Your reported challenge${snippetSuffix} has been received by ${userName} and is currently receiving attention.`,
+                  type: 'general',
+                  relatedEntity: { type: 'report', id: challengeKey },
+                })
+              )
+            )
+          } else {
+            const notePart = resolutionNote?.trim() ? ` Resolution note: ${resolutionNote.trim()}` : ''
+            await Promise.all(
+              recipientIds.map((recipientId) =>
+                notify({
+                  recipientId,
+                  title: `Challenge Treated${daySuffix}`,
+                  body: `Your reported challenge${snippetSuffix} has been marked as treated by ${userName}.${notePart}`,
+                  type: 'general',
+                  relatedEntity: { type: 'report', id: challengeKey },
+                })
+              )
+            )
+          }
+        } catch (notifyErr) {
+          console.error('[challenges/resolve] Notification dispatch error:', notifyErr)
+        }
+      })
     }
 
     return NextResponse.json({ success: true, resolution: data })

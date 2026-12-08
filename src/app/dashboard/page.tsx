@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import dynamic from 'next/dynamic'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
-import { CheckCircle2, RotateCcw, Check, AlertCircle, X, Calendar, ShoppingCart, Package, FileEdit } from 'lucide-react'
+import { CheckCircle2, RotateCcw, Check, AlertCircle, X, Calendar, ShoppingCart, Package, FileEdit, Clock } from 'lucide-react'
 import { useRealtimeSubscription } from '@/hooks/use-realtime-subscription'
 import { KPIGridSkeleton, MatrixGridSkeleton, TableSkeleton } from '@/components/ui/skeleton-loader'
 import { InventoryReportsView } from '@/components/inventory/inventory-reports-view'
@@ -139,6 +139,7 @@ function SecretariatDashboardContent() {
   const [resolvingItem, setResolvingItem] = useState<any | null>(null)
   const [resolutionNoteInput, setResolutionNoteInput] = useState('')
   const [resolvingLoading, setResolvingLoading] = useState(false)
+  const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null)
   
   const isCoordinatorAssistant = profile?.role === 'assistant'
 
@@ -454,12 +455,13 @@ function SecretariatDashboardContent() {
   const aggregatedChallenges = useMemo(() => {
     const list: Array<{
       id: string
+      departmentId: string
       deptName: string
       dayNumber: number | string
       dayId: string
       challenges: string
       solutions?: string
-      status: 'open' | 'resolved'
+      status: 'open' | 'acknowledged' | 'resolved'
       resolutionNote?: string
       resolvedByName?: string
       resolvedAt?: string
@@ -477,12 +479,13 @@ function SecretariatDashboardContent() {
         const res = resolutionsMap[key]
         list.push({
           id: key,
+          departmentId: r.department_id,
           deptName: dept?.name || 'Department',
           dayNumber: day?.day_number || 1,
           dayId: r.event_day_id,
           challenges: String(challengeText).trim(),
           solutions: solutionText ? String(solutionText).trim() : undefined,
-          status: res?.resolution_status === 'resolved' ? 'resolved' : 'open',
+          status: res?.resolution_status === 'resolved' ? 'resolved' : res?.resolution_status === 'acknowledged' ? 'acknowledged' : 'open',
           resolutionNote: res?.resolution_note || undefined,
           resolvedByName: res?.resolved_by_name || undefined,
           resolvedAt: res?.resolved_at || undefined,
@@ -500,12 +503,13 @@ function SecretariatDashboardContent() {
         if (!exists) {
           list.push({
             id: key,
+            departmentId: n.department_id,
             deptName: dept?.name || 'Department',
             dayNumber: day?.day_number || 1,
             dayId: n.event_day_id,
             challenges: n.challenges.trim(),
             solutions: n.solutions ? n.solutions.trim() : undefined,
-            status: res?.resolution_status === 'resolved' ? 'resolved' : 'open',
+            status: res?.resolution_status === 'resolved' ? 'resolved' : res?.resolution_status === 'acknowledged' ? 'acknowledged' : 'open',
             resolutionNote: res?.resolution_note || undefined,
             resolvedByName: res?.resolved_by_name || undefined,
             resolvedAt: res?.resolved_at || undefined,
@@ -516,11 +520,12 @@ function SecretariatDashboardContent() {
 
     // Open challenges at top; Resolved challenges at bottom, sorted by most-recently-resolved first
     const openItems = list.filter(i => i.status === 'open')
+    const ackItems = list.filter(i => i.status === 'acknowledged')
     const resolvedItems = list.filter(i => i.status === 'resolved').sort((a, b) => {
       return new Date(b.resolvedAt || 0).getTime() - new Date(a.resolvedAt || 0).getTime()
     })
 
-    return [...openItems, ...resolvedItems]
+    return [...openItems, ...ackItems, ...resolvedItems]
   }, [reports, narratives, departments, eventDays, resolutionsMap])
 
   const handleConfirmResolve = async () => {
@@ -534,7 +539,10 @@ function SecretariatDashboardContent() {
         body: JSON.stringify({
           challengeKey: resolvingItem.id,
           status: 'resolved',
-          resolutionNote: resolutionNoteInput.trim() || undefined
+          resolutionNote: resolutionNoteInput.trim() || undefined,
+          departmentId: resolvingItem.departmentId,
+          dayNumber: resolvingItem.dayNumber,
+          challengeText: resolvingItem.challenges,
         })
       })
       const data = await res.json()
@@ -554,6 +562,38 @@ function SecretariatDashboardContent() {
       showToast(`Error: ${err.message}`, 'error')
     } finally {
       setResolvingLoading(false)
+    }
+  }
+
+  const handleAcknowledgeChallenge = async (item: { id: string; departmentId: string; deptName: string; dayNumber: number | string; challenges: string }) => {
+    if (isReadOnlyObserver(profile)) return
+    setAcknowledgingId(item.id)
+    try {
+      const res = await fetch('/api/challenges/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeKey: item.id,
+          status: 'acknowledged',
+          departmentId: item.departmentId,
+          dayNumber: item.dayNumber,
+          challengeText: item.challenges,
+        }),
+      })
+      const data = await res.json()
+      if (data.success && data.resolution) {
+        setResolutionsMap(prev => ({
+          ...prev,
+          [item.id]: data.resolution,
+        }))
+        showToast(`Notified ${item.deptName} HOD that their challenge is receiving attention`, 'success')
+      } else {
+        showToast(data.error || 'Failed to acknowledge challenge', 'error')
+      }
+    } catch (err: any) {
+      showToast(`Error: ${err.message}`, 'error')
+    } finally {
+      setAcknowledgingId(null)
     }
   }
 
@@ -1055,6 +1095,9 @@ function SecretariatDashboardContent() {
                 <span className="text-[11px] font-bold text-red-700 dark:text-red-400 bg-red-500/10 px-2.5 py-1 rounded-full border border-red-500/20">
                   {aggregatedChallenges.filter(c => c.status === 'open').length} Open
                 </span>
+                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/25">
+                  {aggregatedChallenges.filter(c => c.status === 'acknowledged').length} Receiving Attention
+                </span>
                 <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
                   {aggregatedChallenges.filter(c => c.status === 'resolved').length} Treated
                 </span>
@@ -1068,6 +1111,7 @@ function SecretariatDashboardContent() {
                   .slice((challengesPage - 1) * challengesPageSize, challengesPage * challengesPageSize)
                   .map((item) => {
                     const isResolved = item.status === 'resolved'
+                    const isAcknowledged = item.status === 'acknowledged'
 
                     return (
                       <div
@@ -1087,9 +1131,14 @@ function SecretariatDashboardContent() {
                             </span>
                           </div>
                           {isResolved ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-500/30">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-500/30">
                               <CheckCircle2 size={12} />
                               <span>Treated / Resolved</span>
+                            </span>
+                          ) : isAcknowledged ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/15 px-2.5 py-0.5 rounded-full border border-amber-300 dark:border-amber-500/30">
+                              <Clock size={12} />
+                              <span>Receiving Attention</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-400 bg-rose-100 dark:bg-rose-500/10 px-2.5 py-0.5 rounded-full border border-rose-200 dark:border-rose-500/30">
@@ -1129,8 +1178,8 @@ function SecretariatDashboardContent() {
                         )}
 
                         {/* Footer Actions (Super Admin & National Coordinator ONLY) */}
-                        {(profile?.role === 'super_admin' || profile?.role === 'national_coordinator' || profile?.role === 'coordinator') && (
-                          <div className="flex justify-end pt-1">
+                        {(profile?.role === 'super_admin' || profile?.role === 'national_coordinator' || profile?.role === 'coordinator') && !isReadOnlyObserver(profile) && (
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                             {isResolved ? (
                               <Button
                                 size="sm"
@@ -1142,17 +1191,35 @@ function SecretariatDashboardContent() {
                                 <span>Reopen Challenge</span>
                               </Button>
                             ) : (
-                              <Button
-                                size="sm"
-                                onClick={() => {
-                                  setResolvingItem(item)
-                                  setResolutionNoteInput('')
-                                }}
-                                className="h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-xs"
-                              >
-                                <Check size={13} className="mr-1.5" />
-                                <span>Mark as Treated</span>
-                              </Button>
+                              <>
+                                {isAcknowledged ? (
+                                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/25">
+                                    HOD Notified{item.resolvedByName ? ` · ${item.resolvedByName}` : ''}
+                                  </span>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={acknowledgingId === item.id}
+                                    onClick={() => handleAcknowledgeChallenge(item)}
+                                    className="h-8 px-3 text-xs border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 font-semibold cursor-pointer shadow-xs"
+                                  >
+                                    <Clock size={13} className="mr-1.5" />
+                                    <span>{acknowledgingId === item.id ? 'Notifying…' : 'Acknowledge & Notify HOD'}</span>
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setResolvingItem(item)
+                                    setResolutionNoteInput('')
+                                  }}
+                                  className="h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer shadow-xs"
+                                >
+                                  <Check size={13} className="mr-1.5" />
+                                  <span>Mark as Treated</span>
+                                </Button>
+                              </>
                             )}
                           </div>
                         )}
