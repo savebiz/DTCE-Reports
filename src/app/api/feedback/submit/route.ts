@@ -85,7 +85,11 @@ export async function POST(request: Request) {
       const insertPayload = currentEventId ? { ...payload, event_id: currentEventId } : payload
 
       // Insert into platform_feedback using admin client (bypasses RLS mismatch)
-      const { error: insertErr } = await supabaseAdmin.from('platform_feedback').insert(insertPayload)
+      let { error: insertErr } = await supabaseAdmin.from('platform_feedback').insert(insertPayload)
+      if (insertErr && currentEventId && /event_id/i.test(insertErr.message || '')) {
+        const retry = await supabaseAdmin.from('platform_feedback').insert(payload)
+        insertErr = retry.error
+      }
       if (insertErr) {
         console.error('Failed to insert platform_feedback:', insertErr)
         return NextResponse.json({ error: insertErr.message }, { status: 500 })

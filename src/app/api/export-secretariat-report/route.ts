@@ -80,10 +80,21 @@ export async function GET(request: Request) {
       const { data: profs } = await supabase.from('profiles').select('*')
       profiles = profs || []
 
-      const { data: fbs } = await supabase.from('platform_feedback').select('*').eq('event_id', event.id)
+      let { data: fbs, error: fbsErr } = await supabase.from('platform_feedback').select('*').eq('event_id', event.id)
+      if (fbsErr && /event_id/i.test(fbsErr.message || '')) {
+        let fbFallback = supabase.from('platform_feedback').select('*')
+        if (event.start_date) fbFallback = fbFallback.gte('submitted_at', `${event.start_date}T00:00:00Z`)
+        if (event.end_date) fbFallback = fbFallback.lte('submitted_at', `${event.end_date}T23:59:59.999Z`)
+        const retryFb = await fbFallback
+        fbs = retryFb.data
+      }
       feedbacks = fbs || []
 
-      const { data: crs } = await supabase.from('challenge_resolutions').select('*').eq('event_id', event.id)
+      let { data: crs, error: crsErr } = await supabase.from('challenge_resolutions').select('*').eq('event_id', event.id)
+      if (crsErr && /event_id/i.test(crsErr.message || '')) {
+        const retryCr = await supabase.from('challenge_resolutions').select('*')
+        crs = retryCr.data
+      }
       challengeResolutions = crs || []
 
       let nlogsQuery = supabase.from('notification_logs').select('*')

@@ -1,4 +1,4 @@
-import { getCurrentEventId } from '@/lib/events/current-event'
+import { getCurrentEvent } from '@/lib/events/current-event'
 import { NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { isMock, mockDepartments } from '@/utils/supabase'
@@ -44,13 +44,28 @@ export async function GET() {
     )
 
     // 3. Fetch all feedback records using admin client (bypasses RLS issues)
-    const currentEventId = await getCurrentEventId(supabaseAdmin)
+    const currentEvent = await getCurrentEvent(supabaseAdmin)
+    const currentEventId = currentEvent?.id ?? null
     let fbQuery = supabaseAdmin
       .from('platform_feedback')
       .select('*')
       .order('submitted_at', { ascending: false })
     if (currentEventId) fbQuery = fbQuery.eq('event_id', currentEventId)
-    const { data: dbFeedbacks, error: fbErr } = await fbQuery
+    let { data: dbFeedbacks, error: fbErr } = await fbQuery
+
+    // Fallback when platform_feedback.event_id column hasn't been added yet
+    if (fbErr && /event_id/i.test(fbErr.message || '')) {
+      let fallbackQuery = supabaseAdmin
+        .from('platform_feedback')
+        .select('*')
+        .order('submitted_at', { ascending: false })
+      if (currentEvent?.start_date) {
+        fallbackQuery = fallbackQuery.gte('submitted_at', `${currentEvent.start_date}T00:00:00Z`)
+      }
+      const retry = await fallbackQuery
+      dbFeedbacks = retry.data
+      fbErr = retry.error
+    }
 
     if (fbErr) {
       console.error('Error fetching platform_feedback:', fbErr)
