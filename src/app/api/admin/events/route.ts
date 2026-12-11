@@ -44,6 +44,7 @@ export async function PATCH(request: Request) {
       live_requisition_override,
       pre_event_needs_enabled,
       live_requisitions_enabled,
+      feedback_enabled,
       set_as_current,
     } = body
 
@@ -92,6 +93,22 @@ export async function PATCH(request: Request) {
     }
 
     const supabaseAdmin = getAdminClient()
+
+    if (feedback_enabled !== undefined) {
+      if (typeof feedback_enabled !== 'boolean') {
+        return NextResponse.json({ error: 'Invalid feedback_enabled' }, { status: 400 })
+      }
+      const { data: existingEv } = await supabaseAdmin
+        .from('events')
+        .select('theme_colors')
+        .eq('id', eventId)
+        .maybeSingle()
+      const baseTheme =
+        existingEv?.theme_colors && typeof existingEv.theme_colors === 'object'
+          ? existingEv.theme_colors
+          : { primary: '#1B3A6B', secondary: '#C49A00' }
+      updates.theme_colors = { ...baseTheme, feedback_enabled }
+    }
 
     if (set_as_current === true) {
       await supabaseAdmin.from('events').update({ is_current: false }).neq('id', eventId)

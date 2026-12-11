@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { showToast } from '@/components/ui/toast'
 import { Switch } from '@/components/ui/switch'
 import { Calendar, Clock, Lock, Unlock, CheckCircle2, AlertTriangle, Plus, Globe2, CalendarCheck2 } from 'lucide-react'
-import type { PlatformEvent, EventStatus, EventType, WindowOverride } from '@/lib/events/current-event'
+import { isFeedbackEnabled, type PlatformEvent, type EventStatus, type EventType, type WindowOverride } from '@/lib/events/current-event'
 import {
   evaluateRequisitionWindow,
   formatWatDateTime,
@@ -29,6 +29,7 @@ interface DraftEventState {
   live_requisition_override: WindowOverride
   pre_event_needs_enabled: boolean
   live_requisitions_enabled: boolean
+  feedback_enabled: boolean
 }
 
 export function EventWindowsPanel() {
@@ -39,6 +40,7 @@ export function EventWindowsPanel() {
   const [saving, setSaving] = useState(false)
   const [togglingPreEvent, setTogglingPreEvent] = useState(false)
   const [togglingLiveReq, setTogglingLiveReq] = useState(false)
+  const [togglingFeedback, setTogglingFeedback] = useState(false)
 
   // New event creator state
   const [showCreate, setShowCreate] = useState(false)
@@ -86,6 +88,7 @@ export function EventWindowsPanel() {
       live_requisition_override: (ev.live_requisition_override || 'auto') as WindowOverride,
       pre_event_needs_enabled: ev.pre_event_needs_enabled === true,
       live_requisitions_enabled: ev.live_requisitions_enabled === true,
+      feedback_enabled: isFeedbackEnabled(ev),
     })
   }
 
@@ -136,6 +139,7 @@ export function EventWindowsPanel() {
           live_requisition_override: draft.live_requisition_override,
           pre_event_needs_enabled: draft.pre_event_needs_enabled,
           live_requisitions_enabled: draft.live_requisitions_enabled,
+          feedback_enabled: draft.feedback_enabled,
           set_as_current: makeCurrent ? true : undefined,
         }),
       })
@@ -221,6 +225,51 @@ export function EventWindowsPanel() {
       showToast(err.message || 'Failed to update Store Requisitions setting', 'error')
     } finally {
       setTogglingLiveReq(false)
+    }
+  }
+
+  const handleToggleFeedback = async (checked: boolean) => {
+    if (!selectedEvent || !draft || togglingFeedback) return
+    const prevValue = draft.feedback_enabled
+    setDraft(prev => (prev ? { ...prev, feedback_enabled: checked } : prev))
+    setTogglingFeedback(true)
+    try {
+      const res = await fetch('/api/admin/events', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: selectedEvent.id,
+          feedback_enabled: checked,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to update Feedback Survey setting')
+      setEvents(prev =>
+        prev.map(ev =>
+          ev.id === selectedEvent.id
+            ? {
+                ...ev,
+                feedback_enabled: checked,
+                theme_colors: {
+                  ...(ev.theme_colors || { primary: '#1B3A6B', secondary: '#C49A00' }),
+                  feedback_enabled: checked,
+                },
+              }
+            : ev
+        )
+      )
+      showToast(
+        checked
+          ? `End-of-Event Feedback Survey enabled for ${selectedEvent.name}.`
+          : `End-of-Event Feedback Survey hidden for ${selectedEvent.name}.`,
+        'success'
+      )
+      window.dispatchEvent(new Event('dtce:event-config-updated'))
+    } catch (err: any) {
+      setDraft(prev => (prev ? { ...prev, feedback_enabled: prevValue } : prev))
+      showToast(err.message || 'Failed to update Feedback Survey setting', 'error')
+    } finally {
+      setTogglingFeedback(false)
     }
   }
 
@@ -487,6 +536,32 @@ export function EventWindowsPanel() {
                   disabled={togglingLiveReq}
                   onCheckedChange={handleToggleLiveRequisitions}
                   aria-label="Enable Online Store Requisitions for HODs"
+                />
+              </div>
+            </div>
+
+            {/* Master End-of-Event Feedback Survey Toggle */}
+            <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-4 transition-colors ${draft.feedback_enabled ? 'border-emerald-500/35 bg-emerald-500/5' : 'border-border bg-muted/20'}`}>
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  End-of-Event Feedback Survey
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {draft.feedback_enabled
+                    ? 'Enabled: HODs & Assistants who have not yet submitted feedback for this event are prompted with the End-of-Event Feedback Survey.'
+                    : 'Hidden: End-of-Event Feedback Survey modal and quick-launch banner are turned off for this event.'}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2.5 shrink-0">
+                <span className={`text-[11px] font-bold uppercase tracking-wider ${draft.feedback_enabled ? 'text-emerald-500' : 'text-muted-foreground'}`}>
+                  {draft.feedback_enabled ? 'ON' : 'OFF'}
+                </span>
+                <Switch
+                  id="toggle-event-feedback"
+                  checked={draft.feedback_enabled}
+                  disabled={togglingFeedback}
+                  onCheckedChange={handleToggleFeedback}
+                  aria-label="Enable End-of-Event Feedback Survey"
                 />
               </div>
             </div>

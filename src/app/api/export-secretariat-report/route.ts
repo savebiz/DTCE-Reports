@@ -9,6 +9,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { requireAuth, ADMIN_ROLES } from '@/lib/auth/api-guard'
 import { getCurrentEvent, getEventDays } from '@/lib/events/current-event'
+import { parseFeedbackEntry } from '@/lib/feedback/meta'
 
 export const runtime = 'nodejs'
 
@@ -88,7 +89,7 @@ export async function GET(request: Request) {
         const retryFb = await fbFallback
         fbs = retryFb.data
       }
-      feedbacks = fbs || []
+      feedbacks = (fbs || []).map((row: any) => parseFeedbackEntry(row))
 
       let { data: crs, error: crsErr } = await supabase.from('challenge_resolutions').select('*').eq('event_id', event.id)
       if (crsErr && /event_id/i.test(crsErr.message || '')) {

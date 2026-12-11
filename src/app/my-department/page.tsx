@@ -13,9 +13,9 @@ import { syncQueuedSubmissions, getSyncQueue } from '@/utils/offline'
 import { useRealtimeSubscription } from '@/hooks/use-realtime-subscription'
 import { fetchEnhancedStoreRequests } from '@/utils/batch-queries'
 import { KPIGridSkeleton, TableSkeleton } from '@/components/ui/skeleton-loader'
-import { Calendar, Layers, Package, FileEdit, Lock } from 'lucide-react'
+import { Calendar, Layers, Package, FileEdit, Lock, MessageSquare } from 'lucide-react'
 import { evaluateDailyReportWindow } from '@/lib/events/reporting-windows'
-import { getCurrentEvent, getEventDays, getDepartmentAssignment, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
+import { getCurrentEvent, getEventDays, getDepartmentAssignment, hasSubmittedFeedbackForEvent, isFeedbackEnabled, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
 import { ModernSelect } from '@/components/ui/modern-select'
 
 export default function MyDepartmentDashboard() {
@@ -38,6 +38,23 @@ export default function MyDepartmentDashboard() {
   const [actionLoading, setActionLoading] = useState(false)
 
   const triggerSyncRef = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    const onFeedbackSubmitted = (e: any) => {
+      const ts = e?.detail?.submitted_at || new Date().toISOString()
+      setProfile((prev: any) => (prev ? { ...prev, feedback_submitted_at: ts } : prev))
+    }
+    const onConfigUpdate = async () => {
+      const ev = await getCurrentEvent(getClient())
+      setCurrentEvent(ev)
+    }
+    window.addEventListener('dtce:feedback-submitted', onFeedbackSubmitted as EventListener)
+    window.addEventListener('dtce:event-config-updated', onConfigUpdate)
+    return () => {
+      window.removeEventListener('dtce:feedback-submitted', onFeedbackSubmitted as EventListener)
+      window.removeEventListener('dtce:event-config-updated', onConfigUpdate)
+    }
+  }, [])
 
   // 1. Monitor network state
   useEffect(() => {
@@ -427,6 +444,35 @@ export default function MyDepartmentDashboard() {
       <main className="mx-auto max-w-4xl px-4 md:px-6 py-8 space-y-6">
         {/* Background Web Push Alert Banner */}
         <PushPermissionBanner userId={profile?.id} />
+
+        {/* End-of-Event Feedback Callout Banner (Visible while active & unsubmitted for current event) */}
+        {isFeedbackEnabled(currentEvent) &&
+          (profile.role === 'hod' || profile.role === 'assistant') &&
+          !hasSubmittedFeedbackForEvent((profile as any)?.feedback_submitted_at, currentEvent) && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 shadow-xs animate-fade-in-up">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-700 dark:text-amber-400 shrink-0">
+                  <MessageSquare className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs sm:text-sm font-bold text-foreground">
+                    {currentEvent?.name || 'Event'} Feedback Survey is Open
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Share your experience with daily reporting and advise on online vs. manual store requisitions (under 60 seconds).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event('dtce:open-feedback-modal'))}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-950 shrink-0 cursor-pointer shadow-sm transition-transform hover:scale-[1.01]"
+                style={{ background: 'linear-gradient(135deg, #F59E0B, #D97706)' }}
+              >
+                Give Feedback Now
+              </button>
+            </div>
+          )}
 
         <div className="space-y-6 animate-fade-in-up">
           {/* Department Switcher for Admin/Coordinators */}

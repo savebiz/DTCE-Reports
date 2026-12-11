@@ -21,7 +21,7 @@ export interface PlatformEvent {
   name: string
   start_date: string | null
   end_date: string | null
-  theme_colors?: { primary: string; secondary: string } | null
+  theme_colors?: { primary: string; secondary: string; feedback_enabled?: boolean } | null
   event_type?: EventType | null
   event_year?: number | null
   status?: EventStatus | null
@@ -33,6 +33,7 @@ export interface PlatformEvent {
   live_requisition_override?: WindowOverride | null
   pre_event_needs_enabled?: boolean | null
   live_requisitions_enabled?: boolean | null
+  feedback_enabled?: boolean | null
   created_at?: string
 }
 
@@ -91,6 +92,27 @@ export function isPreEventNeedsEnabled(event: PlatformEvent | null | undefined):
 
 export function isLiveRequisitionsEnabled(event: PlatformEvent | null | undefined): boolean {
   return event?.live_requisitions_enabled === true
+}
+
+export function isFeedbackEnabled(event: PlatformEvent | null | undefined): boolean {
+  if (!event) return false
+  if (typeof event.feedback_enabled === 'boolean') return event.feedback_enabled
+  const flag = (event.theme_colors as any)?.feedback_enabled
+  if (typeof flag === 'boolean') return flag
+  // Active by default for the current live Congress event until explicitly toggled off in Settings
+  return event.status === 'live' || event.status === 'closed'
+}
+
+export function hasSubmittedFeedbackForEvent(
+  feedbackSubmittedAt: string | null | undefined,
+  event: PlatformEvent | null | undefined
+): boolean {
+  if (!feedbackSubmittedAt) return false
+  if (!event?.start_date) return true
+  const submittedMs = new Date(feedbackSubmittedAt).getTime()
+  const eventStartMs = new Date(`${event.start_date.slice(0, 10)}T00:00:00Z`).getTime()
+  if (Number.isNaN(submittedMs) || Number.isNaN(eventStartMs)) return Boolean(feedbackSubmittedAt)
+  return submittedMs >= eventStartMs
 }
 
 export async function getCurrentEventId(supabase: QueryClient): Promise<string | null> {

@@ -1,4 +1,5 @@
 import { getCurrentEvent } from '@/lib/events/current-event'
+import { parseFeedbackEntry } from '@/lib/feedback/meta'
 import { NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { isMock, mockDepartments } from '@/utils/supabase'
@@ -16,7 +17,8 @@ export async function GET() {
       const profMap: Record<string, any> = {}
       profiles.forEach((p: any) => { profMap[p.id] = p })
 
-      const enriched = feedbacks.map((f: any) => {
+      const enriched = feedbacks.map((rawF: any) => {
+        const f = parseFeedbackEntry(rawF)
         const p = profMap[f.profile_id] || {}
         const dept = mockDepartments.find((d: any) => d.id === p.department_id)
         return {
@@ -33,7 +35,6 @@ export async function GET() {
       return NextResponse.json({ feedbacks: enriched })
     }
 
-    // 1. Authenticate caller user (active admin only)
     const auth = await requireAuth({ roles: ADMIN_ROLES })
     if (!auth.ok) return auth.response
 
@@ -43,7 +44,6 @@ export async function GET() {
       serviceRoleKey || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )
 
-    // 3. Fetch all feedback records using admin client (bypasses RLS issues)
     const currentEvent = await getCurrentEvent(supabaseAdmin)
     const currentEventId = currentEvent?.id ?? null
     let fbQuery = supabaseAdmin
@@ -72,7 +72,6 @@ export async function GET() {
       return NextResponse.json({ error: fbErr.message }, { status: 500 })
     }
 
-    // 4. Fetch profiles & departments to enrich feedback records
     const { data: dbProfiles } = await supabaseAdmin.from('profiles').select('*')
     const { data: dbDepts } = await supabaseAdmin.from('departments').select('*')
 
@@ -85,7 +84,6 @@ export async function GET() {
     const deptsList = dbDepts && dbDepts.length > 0 ? dbDepts : mockDepartments
     deptsList.forEach((d: any) => { deptMap[d.id] = d.name })
 
-    // Also fetch hod_assignments to resolve department_id if missing on profile
     let assignQuery = supabaseAdmin.from('hod_assignments').select('*')
     if (currentEventId) assignQuery = assignQuery.eq('event_id', currentEventId)
     const { data: dbAssigns } = await assignQuery
@@ -98,7 +96,8 @@ export async function GET() {
       })
     }
 
-    const enriched = (dbFeedbacks || []).map((f: any) => {
+    const enriched = (dbFeedbacks || []).map((rawF: any) => {
+      const f = parseFeedbackEntry(rawF)
       const p = profMap[f.profile_id] || {}
       const effectiveDeptId = p.department_id || assignMap[f.profile_id]
       const deptName = deptMap[effectiveDeptId] || (effectiveDeptId ? 'Department' : 'Secretariat / National')

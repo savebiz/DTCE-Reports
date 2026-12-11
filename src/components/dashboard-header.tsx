@@ -7,7 +7,8 @@ import { LayoutGrid, FileText, Users, LogOut, Menu, X, ShoppingCart, Boxes, Sett
 import { useSearchParams } from 'next/navigation'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { NotificationBell } from '@/components/notification-bell'
-import { getCurrentEvent, getDepartmentAssignment, isLiveRequisitionsEnabled, isPreEventNeedsEnabled } from '@/lib/events/current-event'
+import { getCurrentEvent, getDepartmentAssignment, hasSubmittedFeedbackForEvent, isFeedbackEnabled, isLiveRequisitionsEnabled, isPreEventNeedsEnabled, type PlatformEvent } from '@/lib/events/current-event'
+import { EndofConventionFeedbackModal } from '@/components/EndofConventionFeedbackModal'
 import { isGeneralSecretary, isReadOnlyObserver } from '@/lib/auth/titles'
 
 const NAV_ITEMS = [
@@ -68,13 +69,38 @@ export function DashboardHeader() {
   const [isHovered, setIsHovered] = useState(false)
   const [preEventNeedsEnabled, setPreEventNeedsEnabled] = useState(false)
   const [liveRequisitionsEnabled, setLiveRequisitionsEnabled] = useState(false)
+  const [feedbackEnabled, setFeedbackEnabled] = useState(false)
+  const [currentEventObj, setCurrentEventObj] = useState<PlatformEvent | null>(null)
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false)
+
+  const checkFeedbackAutoTrigger = (userProfile: any, ev: PlatformEvent | null) => {
+    if (!userProfile?.id || !isFeedbackEnabled(ev)) {
+      setShowFeedbackModal(false)
+      return
+    }
+    if (isReadOnlyObserver(userProfile)) return
+    const userRole = userProfile.role || 'hod'
+    // Auto-prompt departmental HODs & Assistants (Admins/Coordinators can launch anytime via the Feedback pill)
+    if (userRole !== 'hod' && userRole !== 'assistant') return
+    if (hasSubmittedFeedbackForEvent(userProfile.feedback_submitted_at, ev)) {
+      setShowFeedbackModal(false)
+      return
+    }
+    const dismissKey = `dtce_feedback_dismissed_${ev?.id || 'current'}`
+    if (typeof window !== 'undefined' && sessionStorage.getItem(dismissKey) === 'true') {
+      return
+    }
+    setShowFeedbackModal(true)
+  }
 
   useEffect(() => {
     const fetchUser = async () => {
       const supabase = getClient()
       const currentEvent = await getCurrentEvent(supabase)
+      setCurrentEventObj(currentEvent)
       setPreEventNeedsEnabled(isPreEventNeedsEnabled(currentEvent))
       setLiveRequisitionsEnabled(isLiveRequisitionsEnabled(currentEvent))
+      setFeedbackEnabled(isFeedbackEnabled(currentEvent))
       const { data } = await supabase.auth.getUser()
       if (data?.user) {
         setUser(data.user)
@@ -128,12 +154,14 @@ export function DashboardHeader() {
               if (assignment?.department_id) {
                 deptId = assignment.department_id
                 setHasNoDepartment(false)
+                checkFeedbackAutoTrigger(activeProfile, currentEvent)
               } else {
                 deptId = null
                 setHasNoDepartment(true)
               }
             } else if (!deptId) {
               deptId = activeProfile?.department_id
+              checkFeedbackAutoTrigger(activeProfile, currentEvent)
             }
           }
         }
@@ -164,15 +192,44 @@ export function DashboardHeader() {
     fetchUser()
     const onConfigUpdate = async () => {
       const ev = await getCurrentEvent(getClient())
+      setCurrentEventObj(ev)
       setPreEventNeedsEnabled(isPreEventNeedsEnabled(ev))
       setLiveRequisitionsEnabled(isLiveRequisitionsEnabled(ev))
+      setFeedbackEnabled(isFeedbackEnabled(ev))
     }
+    const onOpenFeedback = () => setShowFeedbackModal(true)
     window.addEventListener('dtce:event-config-updated', onConfigUpdate)
-    return () => window.removeEventListener('dtce:event-config-updated', onConfigUpdate)
+    window.addEventListener('dtce:open-feedback-modal', onOpenFeedback)
+    return () => {
+      window.removeEventListener('dtce:event-config-updated', onConfigUpdate)
+      window.removeEventListener('dtce:open-feedback-modal', onOpenFeedback)
+    }
   }, [deptIdParam])
+
+  const handleCloseFeedbackSession = () => {
+    const dismissKey = `dtce_feedback_dismissed_${currentEventObj?.id || 'current'}`
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(dismissKey, 'true')
+    }
+    setShowFeedbackModal(false)
+  }
+
+  const handleSubmitFeedbackSuccess = () => {
+    const nowIso = new Date().toISOString()
+    const dismissKey = `dtce_feedback_dismissed_${currentEventObj?.id || 'current'}`
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(dismissKey, 'true')
+      window.dispatchEvent(new CustomEvent('dtce:feedback-submitted', { detail: { submitted_at: nowIso } }))
+    }
+    setProfile((prev: any) => (prev ? { ...prev, feedback_submitted_at: nowIso } : prev))
+    setShowFeedbackModal(false)
+  }
 
   const handleSignOut = async () => {
     setSigning(true)
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(`dtce_feedback_dismissed_${currentEventObj?.id || 'current'}`)
+    }
     const supabase = getClient()
     await supabase.auth.signOut()
     // Clear mock cookie
@@ -185,6 +242,12 @@ export function DashboardHeader() {
   const name    = profile?.full_name || user.user_metadata?.full_name || user.email || ''
   const role    = profile?.role || user.user_metadata?.role || 'assistant'
   const showNav = role === 'super_admin' || role === 'coordinator' || role === 'national_coordinator'
+  const canGiveEventFeedback =
+    feedbackEnabled &&
+    !isReadOnlyObserver(profile) &&
+    !hasNoDepartment &&
+    (role === 'hod' || role === 'assistant') &&
+    !hasSubmittedFeedbackForEvent((profile as any)?.feedback_submitted_at, currentEventObj)
 
   const initials = name
     .split(' ')
@@ -261,6 +324,18 @@ export function DashboardHeader() {
 
             {/* 2. Notification Bell SECOND */}
             <NotificationBell userId={user?.id || profile?.id || (isMock ? 'mock-admin' : undefined)} />
+
+            {canGiveEventFeedback && (
+              <button
+                type="button"
+                onClick={() => setShowFeedbackModal(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 px-2.5 py-1 text-[11px] font-bold text-amber-300 transition-all cursor-pointer shrink-0"
+                title="Share End-of-Event Feedback"
+              >
+                <MessageSquare size={12} />
+                <span>Give Feedback</span>
+              </button>
+            )}
 
             {/* Role badge (Desktop) */}
             <span className={`hidden lg:inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold capitalize tracking-wide whitespace-nowrap shrink-0 ${ROLE_COLORS[role] || ROLE_COLORS.assistant}`}>
@@ -515,8 +590,22 @@ export function DashboardHeader() {
               </nav>
             </div>
 
-            {/* Bottom Actions inside Drawer (Sign Out) */}
-            <div className="p-4 border-t border-white/10 space-y-3">
+            {/* Bottom Actions inside Drawer (Feedback + Sign Out) */}
+            <div className="p-4 border-t border-white/10 space-y-2.5">
+              {canGiveEventFeedback && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false)
+                    setShowFeedbackModal(true)
+                  }}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold text-slate-950 transition-all cursor-pointer shadow-md"
+                  style={{ background: 'linear-gradient(135deg, #F59E0B, #D97706)' }}
+                >
+                  <MessageSquare size={15} />
+                  <span>Share End-of-Event Feedback</span>
+                </button>
+              )}
               <button
                 onClick={handleSignOut}
                 disabled={signing}
@@ -529,6 +618,15 @@ export function DashboardHeader() {
           </aside>
         </>
       )}
+
+      {/* End-of-Event Feedback Modal */}
+      <EndofConventionFeedbackModal
+        isOpen={showFeedbackModal}
+        profileId={profile?.id || user?.id}
+        eventName={currentEventObj?.name}
+        onCloseSession={handleCloseFeedbackSession}
+        onSubmitSuccess={handleSubmitFeedbackSuccess}
+      />
     </>
   )
 }
