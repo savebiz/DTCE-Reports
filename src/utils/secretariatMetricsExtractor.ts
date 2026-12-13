@@ -5,6 +5,8 @@
  * for the Secretariat Strategic Board Report DOCX generator.
  */
 
+import { isClassProgramDept } from '@/lib/events/department-archetypes'
+
 // ── Shared Types ─────────────────────────────────────────────────────────
 
 export interface DaySubmission {
@@ -406,6 +408,9 @@ export function compileSecretariatMetrics(data: {
   const offeringByDayMap: Record<number, number> = {}
 
   reports.forEach((r: any) => {
+    const deptName = deptMap.get(r.department_id)
+    if (isClassProgramDept(deptName)) return
+
     const mData = r.metrics_data || {}
     const rawVal = mData.offering ?? mData.offering_amount ?? mData.total_offering ??
       mData.offering_collected ?? mData.custom_schema?.offering ?? mData.custom_schema?.total_offering ?? 0

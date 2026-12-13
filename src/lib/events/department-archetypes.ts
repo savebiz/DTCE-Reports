@@ -9,6 +9,17 @@ export function isUsheringDept(deptName?: string | null): boolean {
   return Boolean(deptName && deptName.toLowerCase().includes('ushering'))
 }
 
+/**
+ * Class programme teams whose section offerings are already collected and
+ * reported by Ushering (e.g. Programs (Teens), Programs (Pre-Teens),
+ * Programs (Toddler), Programs (6-8 years)).
+ */
+export function isClassProgramDept(deptName?: string | null): boolean {
+  if (!deptName) return false
+  const lower = deptName.toLowerCase()
+  return lower.includes('program') || lower.includes('programme')
+}
+
 export function isAttendanceDept(deptName?: string | null): boolean {
   if (!deptName) return false
   const lower = deptName.toLowerCase()
@@ -65,6 +76,9 @@ export function computeDerivedOffering(
   metricsData: any,
   manualOffering: number
 ): number {
+  if (isClassProgramDept(deptName)) {
+    return 0
+  }
   const lower = (deptName || '').toLowerCase()
   if (lower.includes('ushering')) {
     const sumArr = (arr: any[]) =>

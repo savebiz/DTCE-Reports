@@ -20,6 +20,7 @@ import { DataTablePagination } from '@/components/ui/data-table-pagination'
 import { RegistrationInsightPanel } from '@/components/registration/registration-insight-panel'
 import { getCurrentEvent, getEventDays, isPreEventNeedsEnabled } from '@/lib/events/current-event'
 import { isGeneralSecretary, isReadOnlyObserver } from '@/lib/auth/titles'
+import { isClassProgramDept } from '@/lib/events/department-archetypes'
 import { DtceWorkspaceLoader } from '@/components/ui/dtce-workspace-loader'
 import { ModernSelect } from '@/components/ui/modern-select'
 
@@ -405,6 +406,9 @@ function SecretariatDashboardContent() {
 
     let offeringSum = 0
     matchedReports.forEach(r => {
+      const deptName = departments.find(d => d.id === r.department_id)?.name
+      if (isClassProgramDept(deptName)) return
+
       const mData = r.metrics_data || {}
       const rawVal = mData.offering ?? mData.offering_amount ?? mData.total_offering ?? mData.offering_collected ?? mData.custom_schema?.offering ?? mData.custom_schema?.total_offering ?? 0
       offeringSum += parseOfferingAmount(rawVal)

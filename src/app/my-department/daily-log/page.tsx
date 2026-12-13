@@ -17,7 +17,7 @@ import { useOfflineDraft } from '@/hooks/use-offline-draft'
 import { PreEventRegistrationTotalsModal } from '@/components/registration/pre-event-totals-modal'
 import { getCurrentEvent, getEventDays, getDepartmentAssignment, isPreEventNeedsEnabled } from '@/lib/events/current-event'
 import { evaluateDailyReportWindow } from '@/lib/events/reporting-windows'
-import { isUsheringDept, isAttendanceDept, computeUsheringAttendance, computeDerivedOffering, summarizeCustomMetrics, totalWorkforceCount } from '@/lib/events/department-archetypes'
+import { isUsheringDept, isAttendanceDept, isClassProgramDept, computeUsheringAttendance, computeDerivedOffering, summarizeCustomMetrics, totalWorkforceCount } from '@/lib/events/department-archetypes'
 import { ModernSelect } from '@/components/ui/modern-select'
 import { DtceWorkspaceLoader } from '@/components/ui/dtce-workspace-loader'
 
@@ -401,8 +401,7 @@ function DailyLogContent() {
                 schema: [
                   { name: 'session_name', label: 'Session Name', type: 'select', options: ['Morning', 'Afternoon', 'Evening'] },
                   { name: 'details', label: 'Program Details', type: 'text' },
-                  { name: 'atten', label: 'Attendance', type: 'number' },
-                  { name: 'offering_sum', label: 'Offering Collected (₦)', type: 'number' }
+                  { name: 'atten', label: 'Attendance', type: 'number' }
                 ]
               }
             ]
@@ -1083,7 +1082,7 @@ function DailyLogContent() {
   const effectiveEvening = isUshering ? (derivedUsheringAtt.afternoon + derivedUsheringAtt.evening) : showCoreAttendance ? attendanceEvening : 0
   const computedOffering = computeDerivedOffering(department.name, metricsData, offering)
   const customMetricsSummary = summarizeCustomMetrics(metricsData)
-  const hasOffering = true
+  const hasOffering = !isClassProgramDept(department.name)
   const isReadOnly = (status === 'submitted' || status === 'approved') &&
                      (profile?.role !== 'super_admin' && profile?.role !== 'coordinator')
 
@@ -1812,7 +1811,7 @@ function DailyLogContent() {
               {isAttendanceDept(department.name)
                 ? `${(effectiveMorning + effectiveEvening).toLocaleString()} Att.`
                 : `${totalWorkforceCount(workforce).toLocaleString()} Workers`}
-              {computedOffering > 0 ? ` · ₦${computedOffering.toLocaleString()}` : ''}
+              {hasOffering && computedOffering > 0 ? ` · ₦${computedOffering.toLocaleString()}` : ''}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
